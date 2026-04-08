@@ -1,0 +1,108 @@
+---
+title: "Tutorial: Blink"
+description: "Blink the built-in LED on your ESP32. Learn how setup() and loop() work, configure GPIO output mode, and control a pin with digitalWrite()."
+---
+
+## Introduction
+
+The blink sketch is the "hello world" of microcontroller programming. You will configure a GPIO pin as an output and toggle it on and off with a fixed delay, making the on-board LED flash once per second.
+
+By the end of this tutorial you will understand:
+
+- The structure of an Arduino sketch (`setup()` and `loop()`)
+- How to set a GPIO pin as an output with `pinMode()`
+- How to drive a pin high or low with `digitalWrite()`
+- How to pause execution with `delay()`
+
+## What you need
+
+- An ESP32 development board (any variant with a built-in LED)
+- A USB cable to connect the board to your computer
+- Arduino IDE with the ESP32 board package installed
+
+<Note>
+Most ESP32 dev boards have a built-in LED connected to GPIO 2. The `LED_BUILTIN` macro resolves to the correct pin for your board automatically. Check your board's schematic if the LED does not blink.
+</Note>
+
+## The sketch
+
+```arduino blink.ino
+// the setup function runs once when you press reset or power the board
+void setup() {
+  // initialize digital pin LED_BUILTIN as an output.
+  pinMode(LED_BUILTIN, OUTPUT);
+}
+
+// the loop function runs over and over again forever
+void loop() {
+  digitalWrite(LED_BUILTIN, HIGH);   // turn the LED on (HIGH is the voltage level)
+  delay(1000);                       // wait for a second
+  digitalWrite(LED_BUILTIN, LOW);    // turn the LED off by making the voltage LOW
+  delay(1000);                       // wait for a second
+}
+```
+
+### Code breakdown
+
+**`setup()`**  
+Runs exactly once when the board powers on or is reset. Here it calls `pinMode(LED_BUILTIN, OUTPUT)` to configure the LED pin as a digital output. Without this call the pin stays in high-impedance input mode and the LED will not respond to `digitalWrite()`.
+
+**`loop()`**  
+Runs repeatedly in an infinite loop after `setup()` returns. Each iteration:
+
+1. Calls `digitalWrite(LED_BUILTIN, HIGH)` — drives the pin to 3.3 V, turning the LED on.
+2. Calls `delay(1000)` — pauses execution for 1 000 milliseconds (one second).
+3. Calls `digitalWrite(LED_BUILTIN, LOW)` — drives the pin to 0 V, turning the LED off.
+4. Calls `delay(1000)` — pauses for another second before the loop repeats.
+
+**`LED_BUILTIN`**  
+A board-specific macro defined in the ESP32 Arduino core. It expands to the GPIO number of the on-board LED for the selected board. Using `LED_BUILTIN` keeps the sketch portable across different ESP32 boards.
+
+<Tip>
+To blink faster, reduce the delay values. For example, `delay(100)` produces a 100 ms on / 100 ms off pattern (five blinks per second).
+</Tip>
+
+## Steps
+
+<Steps>
+  <Step title="Open the Arduino IDE and create a new sketch">
+    Launch the Arduino IDE. Go to **File → New Sketch** to open a blank sketch.
+  </Step>
+
+  <Step title="Select your board and port">
+    Go to **Tools → Board → ESP32 Arduino** and select your board (for example, "ESP32 Dev Module"). Then go to **Tools → Port** and select the serial port your board is connected to.
+  </Step>
+
+  <Step title="Enter the sketch">
+    Replace the contents of the blank sketch with the code shown in "The sketch" section above.
+  </Step>
+
+  <Step title="Upload the sketch">
+    Click the **Upload** button (right arrow icon) or press **Ctrl+U**. The IDE will compile and flash the sketch. Watch the output pane for "Done uploading."
+
+    <Note>
+    Some ESP32 boards require you to hold the **BOOT** button while the IDE connects, then release it once uploading starts.
+    </Note>
+  </Step>
+
+  <Step title="Observe the LED">
+    After uploading, the LED on your board should turn on for one second, then off for one second, repeating indefinitely. If it does not blink, verify that `LED_BUILTIN` is defined for your board or replace it with the explicit GPIO number (commonly `2`).
+  </Step>
+</Steps>
+
+## Expected output
+
+The built-in LED blinks with a 1-second on / 1-second off period. No Serial Monitor output is produced by this sketch.
+
+If you open **Tools → Serial Monitor** and set the baud rate to **115200**, you will see the ESP32 boot log scroll by once at startup — this comes from the bootloader and is unrelated to the sketch.
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="GPIO input" href="/tutorials/gpio-input" icon="circle-dot">
+    Read a push button using digital input, pull-up resistors, and interrupts.
+  </Card>
+  <Card title="Wi-Fi connection" href="/tutorials/wifi-connection" icon="wifi">
+    Connect to a WPA2 network and make a TCP request.
+  </Card>
+</CardGroup>

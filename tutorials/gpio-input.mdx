@@ -1,0 +1,159 @@
+---
+title: "Tutorial: GPIO input"
+description: "Read a push button on the ESP32. Covers INPUT_PULLUP mode, digitalRead() polling, and interrupt-driven detection with debouncing."
+---
+
+## Introduction
+
+This tutorial shows two ways to read a digital input on the ESP32: polling in `loop()` and responding to a hardware interrupt. You will wire a push button and detect presses in both styles, then learn why debouncing matters for reliable readings.
+
+By the end of this tutorial you will understand:
+
+- How to configure a GPIO pin as an input with an internal pull-up resistor
+- How to read a pin state with `digitalRead()`
+- How to attach an interrupt service routine (ISR) with `attachInterrupt()`
+- The basics of switch debouncing
+
+## What you need
+
+- An ESP32 development board
+- A momentary push button
+- A breadboard and two jumper wires
+- A USB cable
+
+<Note>
+The ESP32 has internal pull-up resistors on most GPIO pins. Using `INPUT_PULLUP` mode means you do not need an external resistor — the pin reads `HIGH` when the button is open and `LOW` when the button is pressed (active-low logic).
+</Note>
+
+## Wiring
+
+Connect one leg of the push button to **GPIO 4** and the other leg to **GND**. No external resistor is required because the sketch enables the internal pull-up.
+
+## The sketch
+
+The sketch below demonstrates both approaches in a single file. The polling section runs in `loop()`, while the interrupt section uses an ISR to set a flag that `loop()` acts on.
+
+```arduino gpio-input.ino
+#define BUTTON_PIN 4          // GPIO connected to the push button
+
+// --- Interrupt approach ---
+volatile bool buttonPressed = false;   // flag set by the ISR
+uint32_t lastDebounceTime  = 0;        // timestamp of last valid press
+const uint32_t DEBOUNCE_MS = 50;       // minimum ms between valid presses
+
+// Interrupt Service Routine — keep this as short as possible
+void IRAM_ATTR handleButtonISR() {
+  uint32_t now = millis();
+  if (now - lastDebounceTime > DEBOUNCE_MS) {
+    buttonPressed    = true;
+    lastDebounceTime = now;
+  }
+}
+
+void setup() {
+  Serial.begin(115200);
+
+  // Configure the button pin as input with internal pull-up resistor.
+  // The pin reads HIGH when the button is open, LOW when pressed.
+  pinMode(BUTTON_PIN, INPUT_PULLUP);
+
+  // Attach an interrupt that fires on the falling edge (HIGH → LOW),
+  // which happens the moment the button is pressed.
+  attachInterrupt(digitalPinToInterrupt(BUTTON_PIN), handleButtonISR, FALLING);
+
+  Serial.println("Ready. Press the button.");
+}
+
+void loop() {
+  // --- Polling approach ---
+  // Read the current state. LOW means the button is pressed.
+  int state = digitalRead(BUTTON_PIN);
+  if (state == LOW) {
+    Serial.println("[poll] Button is held down");
+  }
+
+  // --- Interrupt approach ---
+  // Check the flag set by the ISR.
+  if (buttonPressed) {
+    buttonPressed = false;   // clear the flag before acting on it
+    Serial.println("[interrupt] Button press detected");
+  }
+
+  delay(100);   // small delay to avoid flooding the serial output
+}
+```
+
+### Code breakdown
+
+**`INPUT_PULLUP`**  
+Configures the pin as a digital input and enables the ESP32's internal pull-up resistor. The resistor holds the pin at 3.3 V (logic `HIGH`) when nothing is connected. Pressing the button pulls the pin to GND (`LOW`).
+
+**`digitalRead(BUTTON_PIN)`**  
+Returns the current logic level of the pin: `HIGH` (1) or `LOW` (0). In polling mode the sketch reads this every 100 ms inside `loop()`.
+
+**`attachInterrupt(digitalPinToInterrupt(BUTTON_PIN), handleButtonISR, FALLING)`**  
+Registers `handleButtonISR` as the ISR for `BUTTON_PIN`. The `FALLING` trigger fires the ISR on the transition from `HIGH` to `LOW` — the exact moment the button closes the circuit. `digitalPinToInterrupt()` converts a GPIO number to the hardware interrupt index.
+
+**`IRAM_ATTR`**  
+Forces the ISR code into IRAM (internal RAM) so it can execute even if the flash cache is busy. Always mark ISR functions with `IRAM_ATTR` on the ESP32.
+
+**`volatile bool buttonPressed`**  
+The `volatile` keyword tells the compiler that this variable can change outside normal program flow (inside an ISR). Without `volatile`, the compiler may cache the value in a register and `loop()` would never see the update.
+
+**Debouncing**  
+Mechanical switches bounce — they make and break contact many times in a few milliseconds when pressed. The ISR checks whether enough time (`DEBOUNCE_MS = 50`) has passed since the last accepted press and ignores bounces that arrive too quickly.
+
+<Tip>
+All GPIO pins on the ESP32 support interrupts, but GPIO 6–11 are connected to the internal flash and must not be used for general I/O. Prefer GPIO 0–5 and 12–39 for inputs.
+</Tip>
+
+<Warning>
+ISRs must be very short. Never call `Serial.print()`, `delay()`, or any function that blocks or allocates memory inside an ISR. Set a flag and handle it in `loop()` instead.
+</Warning>
+
+## Steps
+
+<Steps>
+  <Step title="Wire the button">
+    Connect one pin of the push button to GPIO 4 on your ESP32 and the other pin to any GND header. Use jumper wires and a breadboard.
+  </Step>
+
+  <Step title="Create and upload the sketch">
+    Open the Arduino IDE, create a new sketch, paste the code above, select your board and port, and click **Upload**.
+  </Step>
+
+  <Step title="Open the Serial Monitor">
+    Go to **Tools → Serial Monitor** (or press **Ctrl+Shift+M**) and set the baud rate to **115200**.
+  </Step>
+
+  <Step title="Test polling">
+    Press and hold the button. While it is held, you will see `[poll] Button is held down` printed repeatedly every 100 ms.
+  </Step>
+
+  <Step title="Test interrupts">
+    Press and quickly release the button. Each distinct press prints `[interrupt] Button press detected` once — the ISR fires on the falling edge and the debounce logic suppresses any mechanical bounces.
+  </Step>
+</Steps>
+
+## Expected output
+
+```
+Ready. Press the button.
+[poll] Button is held down
+[poll] Button is held down
+[interrupt] Button press detected
+[interrupt] Button press detected
+```
+
+The polling lines appear as long as the button is held. The interrupt line appears once per press (after debouncing) regardless of how long you hold the button.
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="Blink" href="/tutorials/blink" icon="lightbulb">
+    Go back to the basics: controlling a GPIO output to blink an LED.
+  </Card>
+  <Card title="Wi-Fi connection" href="/tutorials/wifi-connection" icon="wifi">
+    Connect to a WPA2 network and make a TCP request over the internet.
+  </Card>
+</CardGroup>

@@ -1,0 +1,447 @@
+---
+title: "LED Control (LEDC)"
+description: "Generate PWM signals for LED dimming, tone output, and general-purpose waveforms."
+---
+
+The LEDC (LED Control) peripheral generates PWM (Pulse Width Modulation) waveforms on any GPIO pin. Although designed for LED brightness control, it can drive servos, generate audio tones, implement `analogWrite()`, and produce any fixed-frequency waveform.
+
+## Channel availability
+
+| SoC | Number of LEDC channels |
+|---|---|
+| ESP32 | 16 |
+| ESP32-S2 | 8 |
+| ESP32-S3 | 8 |
+| ESP32-C3 | 6 |
+| ESP32-C6 | 6 |
+| ESP32-H2 | 6 |
+
+## API reference
+
+### `ledcAttach`
+
+Attaches a GPIO pin to the LEDC driver. A channel is selected automatically.
+
+```arduino
+bool ledcAttach(uint8_t pin, uint32_t freq, uint8_t resolution);
+```
+
+<ParamField path="pin" type="uint8_t" required>
+  GPIO pin to attach.
+</ParamField>
+
+<ParamField path="freq" type="uint32_t" required>
+  PWM frequency in Hz.
+</ParamField>
+
+<ParamField path="resolution" type="uint8_t" required>
+  Duty cycle resolution in bits. Range: 1–14 bits (1–20 bits on ESP32).
+</ParamField>
+
+Returns `true` if the channel was configured successfully.
+
+---
+
+### `ledcAttachChannel`
+
+Attaches a pin to a specific LEDC channel. Multiple pins on the same channel share the same duty cycle.
+
+```arduino
+bool ledcAttachChannel(uint8_t pin, uint32_t freq, uint8_t resolution, int8_t channel);
+```
+
+<ParamField path="channel" type="int8_t" required>
+  LEDC channel number to use.
+</ParamField>
+
+Returns `true` if the channel was configured successfully.
+
+<Note>
+If the specified channel is already configured, `freq` and `resolution` are ignored and the existing settings are kept.
+</Note>
+
+---
+
+### `ledcWrite`
+
+Sets the duty cycle for a pin.
+
+```arduino
+bool ledcWrite(uint8_t pin, uint32_t duty);
+```
+
+<ParamField path="pin" type="uint8_t" required>
+  GPIO pin configured with `ledcAttach()`.
+</ParamField>
+
+<ParamField path="duty" type="uint32_t" required>
+  Duty cycle value. Range: 0 to (2^resolution − 1).
+</ParamField>
+
+---
+
+### `ledcWriteChannel`
+
+Sets the duty cycle by channel number.
+
+```arduino
+bool ledcWriteChannel(uint8_t channel, uint32_t duty);
+```
+
+---
+
+### `ledcRead`
+
+Returns the current duty cycle for a pin.
+
+```arduino
+uint32_t ledcRead(uint8_t pin);
+```
+
+---
+
+### `ledcReadFreq`
+
+Returns the configured frequency for a pin in Hz.
+
+```arduino
+uint32_t ledcReadFreq(uint8_t pin);
+```
+
+---
+
+### `ledcDetach`
+
+Detaches a pin from the LEDC driver and releases the channel.
+
+```arduino
+bool ledcDetach(uint8_t pin);
+```
+
+---
+
+### `ledcChangeFrequency`
+
+Changes the PWM frequency and resolution of an already attached pin.
+
+```arduino
+uint32_t ledcChangeFrequency(uint8_t pin, uint32_t freq, uint8_t resolution);
+```
+
+Returns the frequency that was set, or `0` on error.
+
+---
+
+### `ledcOutputInvert`
+
+Inverts the output signal polarity.
+
+```arduino
+bool ledcOutputInvert(uint8_t pin, bool out_invert);
+```
+
+<ParamField path="out_invert" type="bool" required>
+  `true` to invert the output, `false` for normal polarity.
+</ParamField>
+
+---
+
+### `ledcWriteTone`
+
+Configures the pin for a 50% duty cycle tone at the given frequency. Useful for driving a buzzer.
+
+```arduino
+uint32_t ledcWriteTone(uint8_t pin, uint32_t freq);
+```
+
+<ParamField path="freq" type="uint32_t" required>
+  Frequency in Hz. Pass `0` to silence the output (duty set to 0).
+</ParamField>
+
+Returns the frequency set, or `0` on error.
+
+---
+
+### `ledcWriteNote`
+
+Configures the pin to play a musical note at the specified octave.
+
+```arduino
+uint32_t ledcWriteNote(uint8_t pin, note_t note, uint8_t octave);
+```
+
+<ParamField path="note" type="note_t" required>
+  Musical note: `NOTE_C`, `NOTE_Cs`, `NOTE_D`, `NOTE_Eb`, `NOTE_E`, `NOTE_F`, `NOTE_Fs`, `NOTE_G`, `NOTE_Gs`, `NOTE_A`, `NOTE_Bb`, or `NOTE_B`.
+</ParamField>
+
+<ParamField path="octave" type="uint8_t" required>
+  Octave number.
+</ParamField>
+
+Returns the frequency set, or `0` on error.
+
+---
+
+## Fade API
+
+The fade functions smoothly transition the duty cycle over a specified time window.
+
+### `ledcFade`
+
+Starts a blocking fade from `start_duty` to `target_duty`.
+
+```arduino
+bool ledcFade(uint8_t pin, uint32_t start_duty, uint32_t target_duty, int max_fade_time_ms);
+```
+
+<ParamField path="start_duty" type="uint32_t" required>
+  Starting duty cycle.
+</ParamField>
+
+<ParamField path="target_duty" type="uint32_t" required>
+  Target duty cycle.
+</ParamField>
+
+<ParamField path="max_fade_time_ms" type="int" required>
+  Maximum fade duration in milliseconds.
+</ParamField>
+
+---
+
+### `ledcFadeWithInterrupt`
+
+Starts a non-blocking fade and calls a callback when the fade completes.
+
+```arduino
+bool ledcFadeWithInterrupt(uint8_t pin, uint32_t start_duty, uint32_t target_duty,
+                           int max_fade_time_ms, void (*userFunc)(void));
+```
+
+<ParamField path="userFunc" type="void (*)(void)" required>
+  ISR-level callback invoked when the fade ends. Mark it `ARDUINO_ISR_ATTR`.
+</ParamField>
+
+---
+
+### `ledcFadeWithInterruptArg`
+
+Non-blocking fade with an argument passed to the callback.
+
+```arduino
+bool ledcFadeWithInterruptArg(uint8_t pin, uint32_t start_duty, uint32_t target_duty,
+                              int max_fade_time_ms, void (*userFunc)(void*), void *arg);
+```
+
+---
+
+## Gamma curve fade API
+
+<Note>
+These functions are only available on SoCs that support hardware gamma curve fading (`SOC_LEDC_GAMMA_CURVE_FADE_SUPPORTED`). Check your chip's datasheet for support.
+</Note>
+
+Gamma correction makes LED brightness changes appear more perceptually linear to the human eye. These functions apply a gamma curve during the fade transition.
+
+### `ledcFadeGamma`
+
+Blocking gamma-corrected fade.
+
+```arduino
+bool ledcFadeGamma(uint8_t pin, uint32_t start_duty, uint32_t target_duty, int max_fade_time_ms);
+```
+
+---
+
+### `ledcFadeGammaWithInterrupt`
+
+Non-blocking gamma fade with a completion callback.
+
+```arduino
+bool ledcFadeGammaWithInterrupt(uint8_t pin, uint32_t start_duty, uint32_t target_duty,
+                                int max_fade_time_ms, void (*userFunc)(void));
+```
+
+---
+
+### `ledcFadeGammaWithInterruptArg`
+
+Non-blocking gamma fade with a completion callback and argument.
+
+```arduino
+bool ledcFadeGammaWithInterruptArg(uint8_t pin, uint32_t start_duty, uint32_t target_duty,
+                                   int max_fade_time_ms, void (*userFunc)(void*), void *arg);
+```
+
+---
+
+### `ledcSetGammaTable`
+
+Sets a custom gamma correction lookup table. Values must be normalized floats (0.0–1.0). The array must remain valid while gamma fading is in use.
+
+```arduino
+bool ledcSetGammaTable(const float *gamma_table, uint16_t size);
+```
+
+---
+
+### `ledcClearGammaTable`
+
+Clears the custom lookup table. After calling this, gamma correction uses the default mathematical calculation with a factor of 2.8.
+
+```arduino
+void ledcClearGammaTable(void);
+```
+
+---
+
+### `ledcSetGammaFactor`
+
+Sets the gamma factor used when no custom lookup table is set.
+
+```arduino
+void ledcSetGammaFactor(float factor);
+```
+
+---
+
+## Arduino `analogWrite` compatibility
+
+The LEDC driver implements the standard Arduino `analogWrite()` API.
+
+### `analogWrite`
+
+```arduino
+void analogWrite(uint8_t pin, int value);
+```
+
+<ParamField path="pin" type="uint8_t" required>
+  GPIO pin.
+</ParamField>
+
+<ParamField path="value" type="int" required>
+  Duty cycle from `0` (off) to `255` (full on).
+</ParamField>
+
+### `analogWriteResolution`
+
+Sets the resolution for `analogWrite()` on a specific pin.
+
+```arduino
+void analogWriteResolution(uint8_t pin, uint8_t resolution);
+```
+
+### `analogWriteFrequency`
+
+Sets the PWM frequency for `analogWrite()` on a specific pin.
+
+```arduino
+void analogWriteFrequency(uint8_t pin, uint32_t freq);
+```
+
+---
+
+## Clock source
+
+### `ledcSetClockSource`
+
+Sets the global LEDC clock source. Must be called before any channel is configured.
+
+```arduino
+bool ledcSetClockSource(ledc_clk_cfg_t source);
+```
+
+| Source | Description |
+|---|---|
+| `LEDC_APB_CLK` | APB bus clock |
+| `LEDC_REF_CLK` | REF_TICK clock |
+| `LEDC_USE_XTAL_CLK` | XTAL clock (default on supported SoCs) |
+| `LEDC_AUTO_CLK` | Automatic selection |
+
+### `ledcGetClockSource`
+
+Returns the current clock source.
+
+```arduino
+ledc_clk_cfg_t ledcGetClockSource(void);
+```
+
+---
+
+## Examples
+
+<Tabs>
+  <Tab title="LED fade">
+```arduino
+#include <Arduino.h>
+
+#define LEDC_TIMER_12_BIT 12
+#define LEDC_BASE_FREQ    5000
+#define LED_PIN           4
+#define LEDC_START_DUTY   0
+#define LEDC_TARGET_DUTY  4095
+#define LEDC_FADE_TIME    3000
+
+bool fade_ended = false;
+bool fade_in = true;
+
+void ARDUINO_ISR_ATTR LED_FADE_ISR() {
+  fade_ended = true;
+}
+
+void setup() {
+  Serial.begin(115200);
+  ledcAttach(LED_PIN, LEDC_BASE_FREQ, LEDC_TIMER_12_BIT);
+  ledcFade(LED_PIN, LEDC_START_DUTY, LEDC_TARGET_DUTY, LEDC_FADE_TIME);
+  Serial.println("Fade in started.");
+  delay(LEDC_FADE_TIME);
+  ledcFadeWithInterrupt(LED_PIN, LEDC_TARGET_DUTY, LEDC_START_DUTY, LEDC_FADE_TIME, LED_FADE_ISR);
+  Serial.println("Fade out started.");
+}
+
+void loop() {
+  if (fade_ended) {
+    fade_ended = false;
+    if (fade_in) {
+      ledcFadeWithInterrupt(LED_PIN, LEDC_START_DUTY, LEDC_TARGET_DUTY, LEDC_FADE_TIME, LED_FADE_ISR);
+      Serial.println("Fade in.");
+      fade_in = false;
+    } else {
+      ledcFadeWithInterrupt(LED_PIN, LEDC_TARGET_DUTY, LEDC_START_DUTY, LEDC_FADE_TIME, LED_FADE_ISR);
+      Serial.println("Fade out.");
+      fade_in = true;
+    }
+  }
+}
+```
+  </Tab>
+  <Tab title="RGB LED">
+```arduino
+#include <Arduino.h>
+
+#define LED_R 25
+#define LED_G 26
+#define LED_B 27
+#define LEDC_FREQ 5000
+#define LEDC_RES  8
+
+void setColor(uint8_t r, uint8_t g, uint8_t b) {
+  ledcWrite(LED_R, r);
+  ledcWrite(LED_G, g);
+  ledcWrite(LED_B, b);
+}
+
+void setup() {
+  ledcAttach(LED_R, LEDC_FREQ, LEDC_RES);
+  ledcAttach(LED_G, LEDC_FREQ, LEDC_RES);
+  ledcAttach(LED_B, LEDC_FREQ, LEDC_RES);
+}
+
+void loop() {
+  setColor(255, 0, 0);   delay(1000);
+  setColor(0, 255, 0);   delay(1000);
+  setColor(0, 0, 255);   delay(1000);
+  setColor(255, 255, 0); delay(1000);
+}
+```
+  </Tab>
+</Tabs>

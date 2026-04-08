@@ -1,0 +1,229 @@
+---
+title: "Ethernet"
+description: "Wired Ethernet connectivity for ESP32 using RMII or SPI PHY drivers, supporting LAN8720, W5500, TLK110, and other Ethernet controllers."
+---
+
+The `ETHClass` (global instance `ETH`) provides wired Ethernet support. It extends `NetworkInterface`, so it shares the same IP configuration, event, and status methods as Wi-Fi.
+
+<Note>
+Ethernet via the internal EMAC (RMII) is supported on **ESP32** and **ESP32-P4**. SPI-based Ethernet controllers (W5500, KSZ8851, DM9051) work on any ESP32 variant that has SPI. ETH is not available on ESP32-S2 or ESP32-C3.
+</Note>
+
+## Supported PHY types
+
+| Constant | PHY chip | Interface |
+|---|---|---|
+| `ETH_PHY_LAN8720` | Microchip LAN8720 | RMII (Olimex, WT32-ETH01) |
+| `ETH_PHY_TLK110` / `ETH_PHY_IP101` | TI TLK110 / IP101 | RMII |
+| `ETH_PHY_RTL8201` | Realtek RTL8201 | RMII |
+| `ETH_PHY_DP83848` | TI DP83848 | RMII |
+| `ETH_PHY_KSZ8041` | Microchip KSZ8041 | RMII |
+| `ETH_PHY_KSZ8081` | Microchip KSZ8081 | RMII |
+| `ETH_PHY_W5500` | WIZnet W5500 | SPI |
+| `ETH_PHY_DM9051` | DAVICOM DM9051 | SPI |
+| `ETH_PHY_KSZ8851` | Microchip KSZ8851 | SPI |
+
+## begin
+
+### RMII (internal EMAC)
+
+Used on ESP32 and ESP32-P4 with an RMII-wired PHY such as LAN8720.
+
+```arduino
+bool begin(eth_phy_type_t type, int32_t phy_addr,
+           int mdc, int mdio, int power,
+           eth_clock_mode_t clk_mode);
+```
+
+<ParamField path="type" type="eth_phy_type_t" required>
+  PHY chip type, e.g. `ETH_PHY_LAN8720`.
+</ParamField>
+
+<ParamField path="phy_addr" type="int32_t" required>
+  PHY MDIO address (0–31). Use `ETH_PHY_ADDR_AUTO` for automatic detection.
+</ParamField>
+
+<ParamField path="mdc" type="int" required>
+  GPIO pin for the MDIO Management Data Clock (MDC).
+</ParamField>
+
+<ParamField path="mdio" type="int" required>
+  GPIO pin for the MDIO Management Data I/O (MDIO).
+</ParamField>
+
+<ParamField path="power" type="int" required>
+  GPIO pin connected to the PHY power/reset line. Pass `-1` if not used.
+</ParamField>
+
+<ParamField path="clk_mode" type="eth_clock_mode_t" required>
+  Reference clock source and GPIO:
+  - `ETH_CLOCK_GPIO0_IN` — external clock on GPIO0
+  - `ETH_CLOCK_GPIO0_OUT` — generate clock on GPIO0
+  - `ETH_CLOCK_GPIO16_OUT` — generate clock on GPIO16
+  - `ETH_CLOCK_GPIO17_OUT` — generate clock on GPIO17
+</ParamField>
+
+### SPI (external controller)
+
+```arduino
+// With Arduino SPIClass
+bool begin(eth_phy_type_t type, int32_t phy_addr,
+           int cs, int irq, int rst,
+           SPIClass &spi, uint8_t spi_freq_mhz = 20);
+
+// With ESP-IDF SPI host
+bool begin(eth_phy_type_t type, int32_t phy_addr,
+           int cs, int irq, int rst,
+           spi_host_device_t spi_host,
+           int sck = -1, int miso = -1, int mosi = -1,
+           uint8_t spi_freq_mhz = 20);
+```
+
+### Default begin (board-defined pins)
+
+If `ETH_PHY_TYPE`, `ETH_PHY_ADDR`, and the appropriate pin macros are defined in your board's `pins_arduino.h`, you can call `ETH.begin()` with no arguments.
+
+```arduino
+bool begin();
+```
+
+## Link and duplex control
+
+```arduino
+bool     fullDuplex() const;
+bool     setFullDuplex(bool on);
+
+uint16_t linkSpeed() const;
+bool     setLinkSpeed(uint16_t speed);  // 10 or 100 (Mbps)
+
+bool     autoNegotiation() const;
+bool     setAutoNegotiation(bool on);
+```
+
+## Status (inherited from NetworkInterface)
+
+```arduino
+bool linkUp() const;
+bool connected() const;
+bool hasIP() const;
+```
+
+## IP address (inherited from NetworkInterface)
+
+```arduino
+IPAddress localIP() const;
+IPAddress gatewayIP() const;
+IPAddress subnetMask() const;
+IPAddress dnsIP(uint8_t dns_no = 0) const;
+```
+
+Static IP:
+
+```arduino
+ETH.config(IPAddress(192,168,1,100),
+           IPAddress(192,168,1,1),
+           IPAddress(255,255,255,0));
+ETH.begin(...);
+```
+
+## Hostname
+
+```arduino
+ETH.setHostname("esp32-ethernet");
+```
+
+<Warning>
+Set the hostname from inside the `ARDUINO_EVENT_ETH_START` event handler, before DHCP runs.
+</Warning>
+
+## Full LAN8720 example
+
+```arduino
+// Define pins BEFORE including ETH.h
+#define ETH_PHY_TYPE  ETH_PHY_LAN8720
+#define ETH_PHY_ADDR  0
+#define ETH_PHY_MDC   23
+#define ETH_PHY_MDIO  18
+#define ETH_PHY_POWER -1
+#define ETH_CLK_MODE  ETH_CLOCK_GPIO0_IN
+
+#include <ETH.h>
+
+static bool eth_connected = false;
+
+// WARNING: onEvent is called from a separate FreeRTOS task!
+void onEvent(arduino_event_id_t event) {
+  switch (event) {
+    case ARDUINO_EVENT_ETH_START:
+      Serial.println("ETH Started");
+      ETH.setHostname("esp32-ethernet");
+      break;
+    case ARDUINO_EVENT_ETH_CONNECTED:
+      Serial.println("ETH Connected");
+      break;
+    case ARDUINO_EVENT_ETH_GOT_IP:
+      Serial.println("ETH Got IP");
+      Serial.println(ETH);
+      eth_connected = true;
+      break;
+    case ARDUINO_EVENT_ETH_LOST_IP:
+      eth_connected = false;
+      break;
+    case ARDUINO_EVENT_ETH_DISCONNECTED:
+      eth_connected = false;
+      break;
+    case ARDUINO_EVENT_ETH_STOP:
+      eth_connected = false;
+      break;
+    default:
+      break;
+  }
+}
+
+void setup() {
+  Serial.begin(115200);
+  Network.onEvent(onEvent);
+  ETH.begin();
+}
+
+void loop() {
+  if (eth_connected) {
+    // Use NetworkClient, NetworkServer, etc.
+  }
+  delay(10000);
+}
+```
+
+## W5500 SPI example
+
+```arduino
+#define ETH_PHY_TYPE     ETH_PHY_W5500
+#define ETH_PHY_ADDR     1
+#define ETH_PHY_CS       15
+#define ETH_PHY_IRQ       4
+#define ETH_PHY_RST       5
+#define ETH_PHY_SPI      SPI
+#define ETH_PHY_SPI_FREQ_MHZ 25
+
+#include <ETH.h>
+
+void setup() {
+  SPI.begin();
+  Network.onEvent(onEvent);
+  ETH.begin();
+}
+```
+
+## Ethernet events
+
+Register for these `arduino_event_id_t` values using `Network.onEvent()`:
+
+| Event | Meaning |
+|---|---|
+| `ARDUINO_EVENT_ETH_START` | ETH driver started |
+| `ARDUINO_EVENT_ETH_STOP` | ETH driver stopped |
+| `ARDUINO_EVENT_ETH_CONNECTED` | Physical link up |
+| `ARDUINO_EVENT_ETH_DISCONNECTED` | Physical link down |
+| `ARDUINO_EVENT_ETH_GOT_IP` | DHCP lease obtained |
+| `ARDUINO_EVENT_ETH_LOST_IP` | IP address lost |
+| `ARDUINO_EVENT_ETH_GOT_IP6` | IPv6 address assigned |

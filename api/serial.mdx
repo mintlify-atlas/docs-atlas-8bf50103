@@ -1,0 +1,405 @@
+---
+title: "Serial (UART)"
+description: "Asynchronous serial communication over hardware UART peripherals."
+---
+
+The Serial (UART) peripheral provides full-duplex asynchronous serial communication. The Arduino-ESP32 implementation wraps the hardware UART driver in a `HardwareSerial` class that is API-compatible with the standard Arduino `Serial` object, while exposing additional features such as hardware flow control, RS-485 mode, receive callbacks, and baud rate detection.
+
+## UART availability
+
+The number of UART peripherals varies by chip. LP (Low-Power) UARTs have fixed GPIO pins and cannot be remapped with `setPins()`.
+
+| ESP32 SoC | HP UARTs | LP UARTs |
+|---|---|---|
+| ESP32 | 3 | 0 |
+| ESP32-S2 | 2 | 0 |
+| ESP32-S3 | 3 | 0 |
+| ESP32-C3 | 2 | 0 |
+| ESP32-C5 | 2 | 1 |
+| ESP32-C6 | 2 | 1 |
+| ESP32-H2 | 2 | 0 |
+| ESP32-P4 | 5 | 1 |
+
+The Arduino core automatically creates `HardwareSerial` objects for all available UARTs: `Serial0` (aliased to `Serial`), `Serial1`, `Serial2`, etc. LP UARTs are numbered after HP UARTs.
+
+<Note>
+UART0 (`Serial`) is typically used for programming and debug output. Use `Serial1` or higher for application communication.
+</Note>
+
+## API reference
+
+### `begin`
+
+Initializes the serial port.
+
+```arduino
+void begin(unsigned long baud, uint32_t config = SERIAL_8N1,
+           int8_t rxPin = -1, int8_t txPin = -1,
+           bool invert = false, unsigned long timeout_ms = 20000UL,
+           uint8_t rxfifo_full_thrhd = 120);
+```
+
+<ParamField path="baud" type="unsigned long" required>
+  Baud rate in bits per second (e.g. `9600`, `115200`). Pass `0` to enable automatic baud rate detection (ESP32 and ESP32-S2 only).
+</ParamField>
+
+<ParamField path="config" type="uint32_t">
+  Serial frame format. Default is `SERIAL_8N1` (8 data bits, no parity, 1 stop bit). See [configuration constants](#serial-configuration-constants) for the full list.
+</ParamField>
+
+<ParamField path="rxPin" type="int8_t">
+  RX GPIO pin. Pass `-1` to keep the current or default assignment.
+</ParamField>
+
+<ParamField path="txPin" type="int8_t">
+  TX GPIO pin. Pass `-1` to keep the current or default assignment.
+</ParamField>
+
+<ParamField path="invert" type="bool">
+  Inverts RX and TX signal polarity when `true`.
+</ParamField>
+
+<ParamField path="timeout_ms" type="unsigned long">
+  Timeout in milliseconds for baud rate detection (`baud = 0`). Default: `20000`.
+</ParamField>
+
+<ParamField path="rxfifo_full_thrhd" type="uint8_t">
+  RX FIFO threshold (1–127 bytes). Data is moved to the RX buffer when the FIFO reaches this level. Default: `120`.
+</ParamField>
+
+---
+
+### `end`
+
+Stops the serial port and releases all resources.
+
+```arduino
+void end(void);
+```
+
+---
+
+### `available`
+
+Returns the number of bytes available to read from the RX buffer.
+
+```arduino
+int available(void);
+```
+
+---
+
+### `availableForWrite`
+
+Returns the number of bytes that can be written without blocking.
+
+```arduino
+int availableForWrite(void);
+```
+
+---
+
+### `read`
+
+Reads a single byte from the RX buffer. Returns `-1` if no data is available.
+
+```arduino
+int read(void);
+```
+
+Overloaded form reads multiple bytes into a buffer:
+
+```arduino
+size_t read(uint8_t *buffer, size_t size);
+```
+
+<ParamField path="buffer" type="uint8_t*" required>
+  Destination buffer.
+</ParamField>
+
+<ParamField path="size" type="size_t" required>
+  Maximum number of bytes to read.
+</ParamField>
+
+---
+
+### `readBytes`
+
+Reads bytes into a buffer, blocking until `length` bytes arrive or timeout expires. Returns the number of bytes actually read.
+
+```arduino
+size_t readBytes(uint8_t *buffer, size_t length);
+```
+
+---
+
+### `write`
+
+Writes data to the TX buffer.
+
+```arduino
+size_t write(uint8_t);
+size_t write(const uint8_t *buffer, size_t size);
+size_t write(const char *s);
+```
+
+Returns the number of bytes written.
+
+---
+
+### `peek`
+
+Returns the next byte in the RX buffer without removing it. Returns `-1` if empty.
+
+```arduino
+int peek(void);
+```
+
+---
+
+### `flush`
+
+Blocks until all TX data has been sent.
+
+```arduino
+void flush(void);
+void flush(bool txOnly);
+```
+
+<ParamField path="txOnly" type="bool">
+  When `false` (default), also clears the RX buffer.
+</ParamField>
+
+---
+
+### `baudRate`
+
+Returns the configured baud rate.
+
+```arduino
+uint32_t baudRate(void);
+```
+
+---
+
+### `updateBaudRate`
+
+Changes the baud rate of an already initialized port without reinitializing.
+
+```arduino
+void updateBaudRate(unsigned long baud);
+```
+
+---
+
+### `setPins`
+
+Sets or changes the RX, TX, CTS, and RTS pins. Can be called before or after `begin()`.
+
+```arduino
+bool setPins(int8_t rxPin, int8_t txPin, int8_t ctsPin = -1, int8_t rtsPin = -1);
+```
+
+Returns `true` on success.
+
+---
+
+### `setRxBufferSize`
+
+Sets the RX buffer size. Must be called **before** `begin()`.
+
+```arduino
+size_t setRxBufferSize(size_t new_size);
+```
+
+Returns the size that was set, or `0` on error. Default is 256 bytes.
+
+---
+
+### `setTxBufferSize`
+
+Sets the TX buffer size. Must be called **before** `begin()`.
+
+```arduino
+size_t setTxBufferSize(size_t new_size);
+```
+
+Returns the size that was set, or `0` on error. Default is 0 (unbuffered).
+
+---
+
+### `setRxTimeout`
+
+Sets the RX idle timeout in UART symbol periods. When this period elapses without new data, `onReceive()` is triggered.
+
+```arduino
+bool setRxTimeout(uint8_t symbols_timeout);
+```
+
+<ParamField path="symbols_timeout" type="uint8_t" required>
+  Timeout in symbol periods. `0` disables timeout-triggered callbacks.
+</ParamField>
+
+---
+
+### `setRxFIFOFull`
+
+Sets the FIFO fill level that triggers a receive callback.
+
+```arduino
+bool setRxFIFOFull(uint8_t fifoBytes);
+```
+
+<ParamField path="fifoBytes" type="uint8_t" required>
+  Number of bytes (1–127) at which the FIFO-full interrupt fires.
+</ParamField>
+
+---
+
+### `onReceive`
+
+Registers a callback invoked when data arrives.
+
+```arduino
+void onReceive(OnReceiveCb function, bool onlyOnTimeout = false);
+```
+
+<ParamField path="function" type="OnReceiveCb" required>
+  Callback of type `std::function<void(void)>`. Pass `NULL` to disable.
+</ParamField>
+
+<ParamField path="onlyOnTimeout" type="bool">
+  When `true`, the callback fires only on RX timeout, so the full incoming message is available at once.
+</ParamField>
+
+---
+
+### `onReceiveError`
+
+Registers a callback for UART error events.
+
+```arduino
+void onReceiveError(OnReceiveErrorCb function);
+```
+
+The callback type is `std::function<void(hardwareSerial_error_t)>`. Error values:
+
+| Constant | Description |
+|---|---|
+| `UART_NO_ERROR` | No error |
+| `UART_BREAK_ERROR` | Break condition |
+| `UART_BUFFER_FULL_ERROR` | RX buffer overflow |
+| `UART_FIFO_OVF_ERROR` | FIFO overflow |
+| `UART_FRAME_ERROR` | Invalid stop bit |
+| `UART_PARITY_ERROR` | Parity mismatch |
+
+---
+
+### `setHwFlowCtrlMode`
+
+Enables hardware RTS/CTS flow control. Call `setPins()` to assign CTS/RTS pins first.
+
+```arduino
+bool setHwFlowCtrlMode(SerialHwFlowCtrl mode = UART_HW_FLOWCTRL_CTS_RTS,
+                       uint8_t threshold = 64);
+```
+
+| Mode | Value | Description |
+|---|---|---|
+| `UART_HW_FLOWCTRL_DISABLE` | `0x0` | Disabled |
+| `UART_HW_FLOWCTRL_RTS` | `0x1` | RTS only |
+| `UART_HW_FLOWCTRL_CTS` | `0x2` | CTS only |
+| `UART_HW_FLOWCTRL_CTS_RTS` | `0x3` | Full flow control |
+
+---
+
+### `setMode`
+
+Sets the UART operating mode.
+
+```arduino
+bool setMode(SerialMode mode);
+```
+
+| Mode | Value | Description |
+|---|---|---|
+| `UART_MODE_UART` | `0x00` | Standard UART |
+| `UART_MODE_RS485_HALF_DUPLEX` | `0x01` | Half-duplex RS-485 (RTS controls driver) |
+| `UART_MODE_IRDA` | `0x02` | IrDA |
+
+---
+
+### `setClockSource`
+
+Sets the UART clock source. Must be called **before** `begin()`.
+
+```arduino
+bool setClockSource(SerialClkSrc clkSrc);
+```
+
+Available sources depend on the SoC. Use `UART_CLK_SRC_DEFAULT` for the IDF default.
+
+---
+
+## Serial configuration constants
+
+`config` parameter format: `SERIAL_<data bits><parity><stop bits>`
+
+- Data bits: `5`, `6`, `7`, `8`
+- Parity: `N` (none), `E` (even), `O` (odd)
+- Stop bits: `1`, `2`
+
+Examples: `SERIAL_8N1`, `SERIAL_8E2`, `SERIAL_7O1`.
+
+## Examples
+
+<Tabs>
+  <Tab title="Basic usage">
+```arduino
+void setup() {
+  Serial.begin(115200);
+  Serial1.begin(9600, SERIAL_8N1, 4, 5);  // custom pins
+}
+
+void loop() {
+  if (Serial.available() > 0) {
+    char data = Serial.read();
+    Serial1.write(data);
+  }
+}
+```
+  </Tab>
+  <Tab title="Receive callback">
+```arduino
+void onReceiveCallback() {
+  while (Serial1.available()) {
+    char c = Serial1.read();
+    Serial.print(c);
+  }
+}
+
+void setup() {
+  Serial.begin(115200);
+  Serial1.begin(115200);
+  Serial1.onReceive(onReceiveCallback);
+}
+
+void loop() {}
+```
+  </Tab>
+  <Tab title="RS-485">
+```arduino
+void setup() {
+  // RX=16, TX=17, RTS=18 controls the transceiver DE/RE pins
+  Serial1.begin(9600, SERIAL_8N1, 16, 17);
+  Serial1.setPins(16, 17, -1, 18);
+  Serial1.setMode(UART_MODE_RS485_HALF_DUPLEX);
+}
+
+void loop() {
+  Serial1.println("RS-485 message");
+  delay(1000);
+}
+```
+  </Tab>
+</Tabs>

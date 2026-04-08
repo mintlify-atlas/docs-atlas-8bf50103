@@ -1,0 +1,392 @@
+---
+title: "Preferences"
+description: "Store and retrieve persistent key-value data in the ESP32's non-volatile storage (NVS) using the Preferences library."
+---
+
+The Preferences library provides a key-value store backed by the ESP32's on-chip non-volatile storage (NVS). Data written to NVS survives power loss and reboots, making it the recommended replacement for the Arduino EEPROM library on ESP32.
+
+<Note>
+  Preferences works best for storing many small values. For larger data sets,
+  use a file system such as LittleFS instead.
+</Note>
+
+```arduino
+#include <Preferences.h>
+```
+
+## Namespaces
+
+All key-value pairs live inside a **namespace**. Namespaces keep keys from different libraries or application modules from colliding.
+
+- Namespace and key names are case-sensitive strings, maximum **15 characters**.
+- Multiple namespaces can exist in NVS, but only **one namespace can be open at a time**.
+- The same key name can exist in different namespaces without conflict.
+
+## Supported data types
+
+| Preferences type | C++ type   | Size (bytes) |
+| ---------------- | ---------- | ------------ |
+| Bool             | `bool`     | 1            |
+| Char             | `int8_t`   | 1            |
+| UChar            | `uint8_t`  | 1            |
+| Short            | `int16_t`  | 2            |
+| UShort           | `uint16_t` | 2            |
+| Int              | `int32_t`  | 4            |
+| UInt             | `uint32_t` | 4            |
+| Long             | `int32_t`  | 4            |
+| ULong            | `uint32_t` | 4            |
+| Float            | `float_t`  | 4            |
+| Long64           | `int64_t`  | 8            |
+| ULong64          | `uint64_t` | 8            |
+| Double           | `double_t` | 8            |
+| String           | `String` / `const char*` | variable |
+| Bytes            | `uint8_t`  | variable     |
+
+## Workflow
+
+<Steps>
+  <Step title="Open a namespace">
+    Call `begin()` to create or open a namespace. Pass `false` for read-write mode or `true` for read-only mode.
+
+    ```arduino
+    Preferences prefs;
+    prefs.begin("my-app", false);  // open "my-app" namespace in read-write mode
+    ```
+  </Step>
+  <Step title="Check for first-time initialization">
+    Use `isKey()` to detect whether the namespace has been populated before.
+
+    ```arduino
+    if (!prefs.isKey("nvsInit")) {
+      // First run — create keys and store factory defaults
+      prefs.putUChar("brightness", 10);
+      prefs.putString("channel", "one");
+      prefs.putBool("nvsInit", true);
+    }
+    ```
+  </Step>
+  <Step title="Read and write values">
+    Use `putX()` to store a value and `getX()` to retrieve it, matching the type suffix to the stored type.
+
+    ```arduino
+    prefs.putFloat("pi", 3.14159265359);
+    float_t pi = prefs.getFloat("pi");
+    ```
+  </Step>
+  <Step title="Close the namespace">
+    Always call `end()` when you are done to release resources.
+
+    ```arduino
+    prefs.end();
+    ```
+  </Step>
+</Steps>
+
+## API reference
+
+### `begin`
+
+Opens or creates a namespace in NVS.
+
+```arduino
+bool begin(const char* name, bool readOnly = false, const char* partition_label = NULL)
+```
+
+<ParamField path="name" type="const char*" required>
+  Namespace name. Maximum 15 characters.
+</ParamField>
+
+<ParamField path="readOnly" type="bool">
+  `false` opens the namespace in read-write mode (default). `true` opens it in read-only mode; write calls will fail.
+</ParamField>
+
+<ParamField path="partition_label" type="const char*">
+  Name of the NVS partition to use. Defaults to the `"nvs"` partition when omitted.
+</ParamField>
+
+Returns `true` on success. If the namespace does not yet exist it is created first.
+
+---
+
+### `end`
+
+Closes the currently open namespace.
+
+```arduino
+void end()
+```
+
+After calling `end()`, all subsequent read and write calls will fail until a namespace is opened again.
+
+---
+
+### `isKey`
+
+Returns `true` if the given key exists in the currently open namespace.
+
+```arduino
+bool isKey(const char* key)
+```
+
+<ParamField path="key" type="const char*" required>
+  Name of the key to check. Maximum 15 characters.
+</ParamField>
+
+---
+
+### `putX` — storing values
+
+Each supported type has a matching `put` method. All methods return the number of bytes written, or `0` on failure. The namespace must be open in read-write mode.
+
+```arduino
+size_t putBool(const char* key, bool value)
+size_t putChar(const char* key, int8_t value)
+size_t putUChar(const char* key, uint8_t value)
+size_t putShort(const char* key, int16_t value)
+size_t putUShort(const char* key, uint16_t value)
+size_t putInt(const char* key, int32_t value)
+size_t putUInt(const char* key, uint32_t value)
+size_t putLong(const char* key, int32_t value)
+size_t putULong(const char* key, uint32_t value)
+size_t putLong64(const char* key, int64_t value)
+size_t putULong64(const char* key, uint64_t value)
+size_t putFloat(const char* key, float_t value)
+size_t putDouble(const char* key, double_t value)
+size_t putString(const char* key, const char* value)
+size_t putString(const char* key, String value)
+size_t putBytes(const char* key, const void* value, size_t len)
+```
+
+<ParamField path="key" type="const char*" required>
+  Key name. Created automatically if it does not exist. Maximum 15 characters.
+</ParamField>
+
+<ParamField path="value" type="matching type" required>
+  Value to store. Must match the data type of the method.
+</ParamField>
+
+<ParamField path="len" type="size_t">
+  (`putBytes` only) Number of bytes to read from `value`.
+</ParamField>
+
+---
+
+### `getX` — retrieving values
+
+Each type has a matching `get` method. If the key does not exist or an error occurs, the method returns `defaultValue`.
+
+```arduino
+bool getBool(const char* key, bool defaultValue = false)
+int8_t getChar(const char* key, int8_t defaultValue = 0)
+uint8_t getUChar(const char* key, uint8_t defaultValue = 0)
+int16_t getShort(const char* key, int16_t defaultValue = 0)
+uint16_t getUShort(const char* key, uint16_t defaultValue = 0)
+int32_t getInt(const char* key, int32_t defaultValue = 0)
+uint32_t getUInt(const char* key, uint32_t defaultValue = 0)
+int32_t getLong(const char* key, int32_t defaultValue = 0)
+uint32_t getULong(const char* key, uint32_t defaultValue = 0)
+int64_t getLong64(const char* key, int64_t defaultValue = 0)
+uint64_t getULong64(const char* key, uint64_t defaultValue = 0)
+float_t getFloat(const char* key, float_t defaultValue = NAN)
+double_t getDouble(const char* key, double_t defaultValue = NAN)
+String getString(const char* key, String defaultValue = String())
+size_t getString(const char* key, char* value, size_t maxLen)
+size_t getBytes(const char* key, void* buf, size_t maxLen)
+```
+
+<Tip>
+  Supply a sentinel `defaultValue` that can never be a legitimate stored value. If `getX` returns that sentinel, you know an error occurred rather than the key legitimately holding that value.
+</Tip>
+
+**`getString` with a buffer** writes the null-terminated string into `value` and returns the number of bytes written (including the null terminator). Call `getStringLength(key)` first to size the buffer correctly.
+
+**`getBytes`** copies raw bytes into `buf`. Call `getBytesLength(key)` first to determine how many bytes to allocate.
+
+```arduino
+size_t getStringLength(const char* key)
+size_t getBytesLength(const char* key)
+```
+
+---
+
+### `remove`
+
+Deletes a single key-value pair from the currently open namespace.
+
+```arduino
+bool remove(const char* key)
+```
+
+Returns `true` on success. The namespace must be open in read-write mode.
+
+---
+
+### `clear`
+
+Deletes **all** key-value pairs from the currently open namespace. The namespace itself continues to exist.
+
+```arduino
+bool clear()
+```
+
+Returns `true` on success. The namespace must be open in read-write mode.
+
+---
+
+### `getType`
+
+Returns the `PreferenceType` enum value for a stored key.
+
+```arduino
+PreferenceType getType(const char* key)
+```
+
+Returns `PT_INVALID` (value `10`) if the key does not exist or the call fails.
+
+---
+
+### `freeEntries`
+
+Returns the number of free entries remaining in the NVS key table for the currently open namespace.
+
+```arduino
+size_t freeEntries()
+```
+
+Entry consumption varies by type: fixed-width types use one entry; `Float` and `Double` use three; `String` and `Bytes` use at least two or three, scaling with size.
+
+---
+
+## Examples
+
+### Boot counter
+
+Counts the number of times the ESP32 has started and persists the value across reboots.
+
+```arduino
+#include <Arduino.h>
+#include <Preferences.h>
+
+Preferences preferences;
+
+void setup() {
+  Serial.begin(115200);
+
+  preferences.begin("my-app", false);
+
+  unsigned int counter = preferences.getUInt("counter", 0);
+  counter++;
+  Serial.printf("Current counter value: %u\n", counter);
+  preferences.putUInt("counter", counter);
+
+  preferences.end();
+
+  Serial.println("Restarting in 10 seconds...");
+  delay(10000);
+  ESP.restart();
+}
+
+void loop() {}
+```
+
+### Factory defaults on first run
+
+Opens the namespace in read-only mode, detects a first-time run, then reopens in read-write mode to write defaults.
+
+```arduino
+#include <Preferences.h>
+
+#define RW_MODE false
+#define RO_MODE true
+
+Preferences stcPrefs;
+
+uint8_t currentBrightness;
+String  tChannel;
+int32_t tChanMax;
+bool    ctMode;
+
+void setup() {
+  stcPrefs.begin("STCPrefs", RO_MODE);
+
+  bool tpInit = stcPrefs.isKey("nvsInit");
+
+  if (tpInit == false) {
+    stcPrefs.end();
+    stcPrefs.begin("STCPrefs", RW_MODE);
+
+    stcPrefs.putUChar("curBright", 10);
+    stcPrefs.putString("talChan", "one");
+    stcPrefs.putLong("talMax", -220226);
+    stcPrefs.putBool("ctMde", true);
+    stcPrefs.putBool("nvsInit", true);
+
+    stcPrefs.end();
+    stcPrefs.begin("STCPrefs", RO_MODE);
+  }
+
+  currentBrightness = stcPrefs.getUChar("curBright");
+  tChannel          = stcPrefs.getString("talChan");
+  tChanMax          = stcPrefs.getLong("talMax");
+  ctMode            = stcPrefs.getBool("ctMde");
+
+  stcPrefs.end();
+}
+
+void loop() {}
+```
+
+### Storing a struct with `putBytes`
+
+```arduino
+#include <Arduino.h>
+#include <Preferences.h>
+
+Preferences prefs;
+
+typedef struct {
+  uint8_t hour;
+  uint8_t minute;
+  uint8_t setting1;
+  uint8_t setting2;
+} schedule_t;
+
+void setup() {
+  Serial.begin(115200);
+  prefs.begin("schedule");
+
+  uint8_t content[] = {9, 30, 235, 255, 20, 15, 0, 1};
+  prefs.putBytes("schedule", content, sizeof(content));
+
+  size_t schLen = prefs.getBytesLength("schedule");
+  char buffer[schLen];
+  prefs.getBytes("schedule", buffer, schLen);
+
+  schedule_t *schedule = (schedule_t *)buffer;
+  Serial.printf("%02u:%02u %u/%u\n",
+    schedule[1].hour, schedule[1].minute,
+    schedule[1].setting1, schedule[1].setting2);
+}
+
+void loop() {}
+```
+
+## Erasing the NVS partition
+
+There is no API to delete a namespace. To wipe the entire NVS Preferences partition, run this sketch once:
+
+```arduino
+#include <nvs_flash.h>
+
+void setup() {
+  nvs_flash_erase();
+  nvs_flash_init();
+  while (true);
+}
+
+void loop() {}
+```
+
+<Warning>
+  Flash a different sketch to the board immediately after running the erase sketch, or the device will erase NVS on every boot.
+</Warning>

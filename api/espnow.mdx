@@ -1,0 +1,329 @@
+---
+title: "ESP-NOW"
+description: "Connectionless, peer-to-peer wireless protocol for low-latency direct communication between ESP32 devices without a Wi-Fi access point."
+---
+
+ESP-NOW is a proprietary Espressif protocol that lets ESP32 devices communicate directly with each other without going through an access point. It uses the 802.11 Wi-Fi radio but bypasses the full Wi-Fi stack for sub-millisecond latency and minimal power consumption.
+
+The library exposes two classes:
+
+- **`ESP_NOW_Class`** — global singleton (`ESP_NOW`) that manages the protocol.
+- **`ESP_NOW_Peer`** — abstract base class representing a remote peer. You must subclass it to handle send/receive callbacks.
+
+<Note>
+ESP-NOW requires Wi-Fi to be initialized first. Set the Wi-Fi mode to `WIFI_STA` or `WIFI_AP` before calling `ESP_NOW.begin()`. Both communicating devices must be on the same Wi-Fi channel.
+</Note>
+
+## Setup
+
+```arduino
+#include "ESP32_NOW.h"
+#include "WiFi.h"
+
+#define ESPNOW_WIFI_CHANNEL 6
+
+void setup() {
+  Serial.begin(115200);
+
+  WiFi.mode(WIFI_STA);
+  WiFi.setChannel(ESPNOW_WIFI_CHANNEL);
+  while (!WiFi.STA.started()) {
+    delay(100);
+  }
+
+  if (!ESP_NOW.begin()) {
+    Serial.println("Failed to initialize ESP-NOW");
+    while (1);
+  }
+}
+```
+
+## ESP_NOW_Class
+
+The global `ESP_NOW` instance is available after including `<ESP32_NOW.h>`.
+
+### begin
+
+Initializes ESP-NOW. Call this once after Wi-Fi is started.
+
+```arduino
+bool begin(const uint8_t *pmk = nullptr);
+```
+
+<ParamField path="pmk" type="const uint8_t*">
+  Optional 16-byte Pairwise Master Key used to derive per-peer local master keys for encryption. Pass `nullptr` to disable protocol-level encryption.
+</ParamField>
+
+Returns `true` on success.
+
+### end
+
+Stops ESP-NOW and releases all resources.
+
+```arduino
+bool end();
+```
+
+### getTotalPeerCount / getEncryptedPeerCount
+
+```arduino
+int getTotalPeerCount() const;
+int getEncryptedPeerCount() const;
+```
+
+Returns the number of registered peers, or `-1` on error.
+
+### getMaxDataLen / getVersion
+
+```arduino
+int getMaxDataLen() const;   // maximum payload bytes per send (typically 250)
+int getVersion() const;      // ESP-NOW protocol version
+```
+
+### onNewPeer
+
+Registers a callback that fires when data arrives from an **unregistered** peer. Use this on receiver devices to auto-register new senders.
+
+```arduino
+void onNewPeer(
+  void (*cb)(const esp_now_recv_info_t *info, const uint8_t *data,
+             int len, void *arg),
+  void *arg
+);
+```
+
+```arduino
+ESP_NOW.onNewPeer([](const esp_now_recv_info_t *info,
+                     const uint8_t *data, int len, void *arg) {
+  Serial.printf("New peer " MACSTR " sent %d bytes\n",
+                MAC2STR(info->src_addr), len);
+}, nullptr);
+```
+
+### BROADCAST_ADDR
+
+The broadcast MAC address constant used to send to all devices in range.
+
+```arduino
+const uint8_t BROADCAST_ADDR[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+```
+
+## ESP_NOW_Peer
+
+`ESP_NOW_Peer` is an abstract class. Subclass it and implement `onReceive()` and/or `onSent()` to handle events for a specific peer.
+
+### Constructor
+
+```arduino
+ESP_NOW_Peer(const uint8_t *mac_addr, uint8_t channel = 0,
+             wifi_interface_t iface = WIFI_IF_AP,
+             const uint8_t *lmk = nullptr,
+             esp_now_rate_config_t *rate_config = nullptr);
+```
+
+<ParamField path="mac_addr" type="const uint8_t*" required>
+  6-byte MAC address of the peer. Use `ESP_NOW.BROADCAST_ADDR` for broadcast.
+</ParamField>
+
+<ParamField path="channel" type="uint8_t">
+  Wi-Fi channel. Must match the channel the remote device is on. Use `0` for the current channel.
+</ParamField>
+
+<ParamField path="iface" type="wifi_interface_t">
+  Wi-Fi interface — `WIFI_IF_STA` or `WIFI_IF_AP`.
+</ParamField>
+
+<ParamField path="lmk" type="const uint8_t*">
+  Optional 16-byte Local Master Key for per-peer encryption.
+</ParamField>
+
+### add / remove
+
+Register or unregister the peer with the ESP-NOW stack.
+
+```arduino
+bool add();
+bool remove();
+```
+
+### send
+
+Send data to this peer.
+
+```arduino
+size_t send(const uint8_t *data, int len);
+```
+
+<ParamField path="data" type="const uint8_t*" required>
+  Pointer to the payload buffer.
+</ParamField>
+
+<ParamField path="len" type="int" required>
+  Length in bytes. Maximum is `ESP_NOW.getMaxDataLen()` (typically 250).
+</ParamField>
+
+Returns the number of bytes sent, or `0` on failure.
+
+### onReceive (virtual)
+
+Override to handle incoming data from this peer.
+
+```arduino
+virtual void onReceive(const uint8_t *data, size_t len, bool broadcast);
+```
+
+<ParamField path="data" type="const uint8_t*">
+  Received payload.
+</ParamField>
+
+<ParamField path="len" type="size_t">
+  Payload length in bytes.
+</ParamField>
+
+<ParamField path="broadcast" type="bool">
+  `true` if the message was sent to the broadcast address.
+</ParamField>
+
+### onSent (virtual)
+
+Override to be notified when a send operation completes.
+
+```arduino
+virtual void onSent(bool success);
+```
+
+### Channel and interface accessors
+
+```arduino
+uint8_t          getChannel() const;
+bool             setChannel(uint8_t channel);
+
+wifi_interface_t getInterface() const;
+bool             setInterface(wifi_interface_t iface);
+
+bool             isEncrypted() const;
+bool             setKey(const uint8_t *lmk);
+
+const uint8_t   *addr() const;
+bool             addr(const uint8_t *mac_addr);
+```
+
+## Broadcast example
+
+<Tabs>
+  <Tab title="Master (sender)">
+    ```arduino
+    #include "ESP32_NOW.h"
+    #include "WiFi.h"
+    #include <esp_mac.h>
+
+    #define ESPNOW_WIFI_CHANNEL 6
+
+    class ESP_NOW_Broadcast_Peer : public ESP_NOW_Peer {
+    public:
+      ESP_NOW_Broadcast_Peer(uint8_t channel, wifi_interface_t iface,
+                             const uint8_t *lmk)
+        : ESP_NOW_Peer(ESP_NOW.BROADCAST_ADDR, channel, iface, lmk) {}
+
+      ~ESP_NOW_Broadcast_Peer() { remove(); }
+
+      bool begin() {
+        return ESP_NOW.begin() && add();
+      }
+
+      bool send_message(const uint8_t *data, size_t len) {
+        return send(data, len) > 0;
+      }
+    };
+
+    uint32_t msg_count = 0;
+    ESP_NOW_Broadcast_Peer broadcast_peer(ESPNOW_WIFI_CHANNEL, WIFI_IF_STA, nullptr);
+
+    void setup() {
+      Serial.begin(115200);
+      WiFi.mode(WIFI_STA);
+      WiFi.setChannel(ESPNOW_WIFI_CHANNEL);
+      while (!WiFi.STA.started()) delay(100);
+
+      if (!broadcast_peer.begin()) {
+        Serial.println("Failed to initialize broadcast peer");
+        ESP.restart();
+      }
+    }
+
+    void loop() {
+      char data[32];
+      snprintf(data, sizeof(data), "Hello #%" PRIu32, msg_count++);
+      broadcast_peer.send_message((uint8_t *)data, sizeof(data));
+      delay(5000);
+    }
+    ```
+  </Tab>
+  <Tab title="Slave (receiver)">
+    ```arduino
+    #include "ESP32_NOW.h"
+    #include "WiFi.h"
+    #include <esp_mac.h>
+    #include <vector>
+
+    #define ESPNOW_WIFI_CHANNEL 6
+
+    class ESP_NOW_Peer_Class : public ESP_NOW_Peer {
+    public:
+      ESP_NOW_Peer_Class(const uint8_t *mac_addr, uint8_t channel,
+                         wifi_interface_t iface, const uint8_t *lmk)
+        : ESP_NOW_Peer(mac_addr, channel, iface, lmk) {}
+
+      bool add_peer() { return add(); }
+
+      void onReceive(const uint8_t *data, size_t len, bool broadcast) override {
+        Serial.printf("Message from " MACSTR ": %s\n",
+                      MAC2STR(addr()), (char *)data);
+      }
+    };
+
+    std::vector<ESP_NOW_Peer_Class *> masters;
+
+    void register_new_master(const esp_now_recv_info_t *info,
+                             const uint8_t *data, int len, void *arg) {
+      if (memcmp(info->des_addr, ESP_NOW.BROADCAST_ADDR, 6) == 0) {
+        auto *m = new ESP_NOW_Peer_Class(
+          info->src_addr, ESPNOW_WIFI_CHANNEL, WIFI_IF_STA, nullptr);
+        if (m->add_peer()) masters.push_back(m);
+      }
+    }
+
+    void setup() {
+      Serial.begin(115200);
+      WiFi.mode(WIFI_STA);
+      WiFi.setChannel(ESPNOW_WIFI_CHANNEL);
+      while (!WiFi.STA.started()) delay(100);
+
+      if (!ESP_NOW.begin()) { ESP.restart(); }
+
+      ESP_NOW.onNewPeer(register_new_master, nullptr);
+    }
+
+    void loop() { delay(100); }
+    ```
+  </Tab>
+</Tabs>
+
+## Encryption
+
+Encrypt traffic to a specific peer by providing a 16-byte Local Master Key (LMK) in the peer constructor, and a 16-byte Pairwise Master Key (PMK) in `ESP_NOW.begin()`. Both sides must use the same keys.
+
+```arduino
+uint8_t pmk[16] = { /* 16 bytes */ };
+uint8_t lmk[16] = { /* 16 bytes */ };
+
+ESP_NOW.begin(pmk);
+
+// When constructing the peer:
+ESP_NOW_Peer *peer = new MyPeer(mac_addr, channel, WIFI_IF_STA, lmk);
+peer->add();
+```
+
+<Tip>
+A maximum of 6 encrypted peers can be registered simultaneously. Use `ESP_NOW.getEncryptedPeerCount()` to check the current count before adding new encrypted peers.
+</Tip>

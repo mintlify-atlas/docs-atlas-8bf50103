@@ -1,0 +1,367 @@
+---
+title: "Wi-Fi"
+description: "802.11b/g/n Wi-Fi connectivity for ESP32, covering STA, AP, and dual modes with scanning, event handling, and WPA2/WPA3 security."
+---
+
+The Wi-Fi API supports three operating modes: Station (STA), Access Point (AP), and combined AP+STA. The global `WiFi` object is an instance of `WiFiClass`, which inherits from `WiFiGenericClass`, `WiFiSTAClass`, `WiFiScanClass`, and `WiFiAPClass`.
+
+<Note>
+Wi-Fi is supported on ESP32, ESP32-S2, ESP32-S3, ESP32-C3, ESP32-C6, and other chips with native Wi-Fi. Include `<WiFi.h>` to use this library.
+</Note>
+
+## Modes
+
+<Tabs>
+  <Tab title="STA mode">
+    Station mode connects the ESP32 to an existing access point, providing internet or LAN access.
+
+    ```arduino
+    #include <WiFi.h>
+
+    const char *ssid     = "your-ssid";
+    const char *password = "your-password";
+
+    void setup() {
+      Serial.begin(115200);
+      WiFi.begin(ssid, password);
+
+      while (WiFi.status() != WL_CONNECTED) {
+        delay(500);
+        Serial.print(".");
+      }
+
+      Serial.println("\nWiFi connected");
+      Serial.println("IP address: ");
+      Serial.println(WiFi.localIP());
+    }
+    ```
+  </Tab>
+  <Tab title="AP mode">
+    Access Point mode turns the ESP32 into a Wi-Fi hotspot that other devices can connect to.
+
+    ```arduino
+    #include <WiFi.h>
+    #include <WiFiAP.h>
+    #include <NetworkClient.h>
+
+    const char *ssid     = "yourAP";
+    const char *password = "yourPassword";
+
+    NetworkServer server(80);
+
+    void setup() {
+      Serial.begin(115200);
+
+      if (!WiFi.softAP(ssid, password)) {
+        log_e("Soft AP creation failed.");
+        while (1);
+      }
+
+      IPAddress myIP = WiFi.softAPIP();
+      Serial.print("AP IP address: ");
+      Serial.println(myIP);
+      server.begin();
+    }
+    ```
+  </Tab>
+  <Tab title="AP+STA dual mode">
+    The ESP32 can act as both a station and an access point simultaneously.
+
+    ```arduino
+    #include <WiFi.h>
+
+    void setup() {
+      Serial.begin(115200);
+
+      // Start both modes
+      WiFi.mode(WIFI_AP_STA);
+
+      // Configure AP
+      WiFi.softAP("ESP32-AP", "ap-password");
+
+      // Connect as STA
+      WiFi.begin("your-ssid", "your-password");
+
+      while (WiFi.status() != WL_CONNECTED) {
+        delay(500);
+        Serial.print(".");
+      }
+
+      Serial.println("\nSTA IP: " + WiFi.localIP().toString());
+      Serial.println("AP  IP: " + WiFi.softAPIP().toString());
+    }
+    ```
+  </Tab>
+</Tabs>
+
+## STA configuration
+
+### begin
+
+Configures and starts Wi-Fi in station mode.
+
+```arduino
+wl_status_t begin(const char* ssid, const char *passphrase = NULL,
+                  int32_t channel = 0, const uint8_t* bssid = NULL,
+                  bool tryConnect = true);
+```
+
+<ParamField path="ssid" type="const char*" required>
+  SSID of the access point to connect to.
+</ParamField>
+
+<ParamField path="passphrase" type="const char*">
+  Password for the network. Set to `NULL` for open networks.
+</ParamField>
+
+<ParamField path="channel" type="int32_t">
+  Wi-Fi channel. Use `0` to let the driver choose automatically.
+</ParamField>
+
+<ParamField path="bssid" type="const uint8_t*">
+  BSSID (MAC address) of the specific AP to connect to. Use `NULL` to connect to any AP with the given SSID.
+</ParamField>
+
+<ParamField path="tryConnect" type="bool">
+  Set `true` to initiate connection immediately.
+</ParamField>
+
+### config — static IP
+
+Sets a static IP address before calling `begin()`.
+
+```arduino
+bool config(IPAddress local_ip, IPAddress gateway, IPAddress subnet,
+            IPAddress dns1 = (uint32_t)0x00000000,
+            IPAddress dns2 = (uint32_t)0x00000000);
+```
+
+```arduino
+// Example static IP
+IPAddress local_ip(192, 168, 10, 20);
+IPAddress gateway(192, 168, 10, 1);
+IPAddress subnet(255, 255, 255, 0);
+
+WiFi.config(local_ip, gateway, subnet);
+WiFi.begin(ssid, password);
+```
+
+### disconnect
+
+Forces disconnection from the current access point.
+
+```arduino
+bool disconnect(bool wifioff = false, bool eraseap = false);
+```
+
+<ParamField path="wifioff" type="bool">
+  Set `true` to turn off the Wi-Fi radio after disconnecting.
+</ParamField>
+
+<ParamField path="eraseap" type="bool">
+  Set `true` to erase saved AP credentials from NVS.
+</ParamField>
+
+### setAutoReconnect
+
+Enables automatic reconnection when the connection is lost.
+
+```arduino
+bool setAutoReconnect(bool autoReconnect);
+```
+
+### setMinSecurity
+
+Sets the minimum accepted security mode. The default is `WIFI_AUTH_WPA2_PSK`.
+
+```arduino
+bool setMinSecurity(wifi_auth_mode_t minSecurity);
+```
+
+## AP configuration
+
+### softAP
+
+Configures and starts the soft Access Point.
+
+```arduino
+bool softAP(const char* ssid, const char* passphrase = NULL,
+            int channel = 1, int ssid_hidden = 0,
+            int max_connection = 4, bool ftm_responder = false);
+```
+
+<ParamField path="ssid" type="const char*" required>
+  Network name (SSID) to broadcast.
+</ParamField>
+
+<ParamField path="passphrase" type="const char*">
+  Network password. Minimum 8 characters; set to `NULL` for an open network.
+</ParamField>
+
+<ParamField path="channel" type="int">
+  Wi-Fi channel (1–13).
+</ParamField>
+
+<ParamField path="ssid_hidden" type="int">
+  Set to `1` to hide the SSID.
+</ParamField>
+
+<ParamField path="max_connection" type="int">
+  Maximum simultaneous station connections. Default is `4`.
+</ParamField>
+
+### softAPConfig — static AP IP
+
+```arduino
+bool softAPConfig(IPAddress local_ip, IPAddress gateway, IPAddress subnet);
+```
+
+### softAPgetStationNum
+
+Returns the number of stations currently connected to the AP.
+
+```arduino
+uint8_t softAPgetStationNum();
+```
+
+### softAPIP / softAPSSID
+
+```arduino
+IPAddress softAPIP();
+String    softAPSSID(void) const;
+```
+
+## Scanning
+
+```arduino
+// Start scan (async = false blocks until done)
+int16_t scanNetworks(bool async = false, bool show_hidden = false,
+                     bool passive = false, uint32_t max_ms_per_chan = 300,
+                     uint8_t channel = 0);
+
+// In async mode, poll for completion
+int16_t scanComplete();
+
+// Get details for a scan result entry
+bool getNetworkInfo(uint8_t networkItem, String &ssid,
+                    uint8_t &encryptionType, int32_t &RSSI,
+                    uint8_t* &BSSID, int32_t &channel);
+
+// Free scan results from RAM
+void scanDelete();
+```
+
+```arduino
+// Example: print all visible networks
+int n = WiFi.scanNetworks();
+for (int i = 0; i < n; i++) {
+  Serial.printf("%d: %s (%d dBm)\n", i + 1,
+                WiFi.SSID(i).c_str(), WiFi.RSSI(i));
+}
+WiFi.scanDelete();
+```
+
+## Multiple APs with WiFiMulti
+
+`WiFiMulti` lets you register several candidate networks; the library connects to the strongest available one.
+
+```arduino
+#include <WiFiMulti.h>
+
+WiFiMulti wifiMulti;
+
+void setup() {
+  wifiMulti.addAP("ssid1", "pass1");
+  wifiMulti.addAP("ssid2", "pass2");
+
+  while (wifiMulti.run() != WL_CONNECTED) {
+    delay(500);
+  }
+  Serial.println("Connected: " + WiFi.SSID());
+}
+```
+
+## Event handling
+
+Event callbacks run on a separate FreeRTOS task, not on the main `loop()` thread.
+
+```arduino
+wifi_event_id_t onEvent(WiFiEventFuncCb, arduino_event_id_t = ARDUINO_EVENT_MAX);
+void            removeEvent(wifi_event_id_t = ARDUINO_EVENT_MAX);
+```
+
+```arduino
+WiFi.onEvent([](arduino_event_id_t event, arduino_event_info_t info) {
+  switch (event) {
+    case ARDUINO_EVENT_WIFI_STA_CONNECTED:
+      Serial.println("STA connected");
+      break;
+    case ARDUINO_EVENT_WIFI_STA_GOT_IP:
+      Serial.print("Got IP: ");
+      Serial.println(WiFi.localIP());
+      break;
+    case ARDUINO_EVENT_WIFI_STA_DISCONNECTED:
+      Serial.println("STA disconnected");
+      break;
+    default:
+      break;
+  }
+});
+```
+
+<Warning>
+Event callbacks are invoked on a separate FreeRTOS task. They must be thread-safe and must not call `WiFi.onEvent()` or `WiFi.removeEvent()` from within the callback.
+</Warning>
+
+## Common API
+
+### setHostname / getHostname
+
+Sets the DHCP client hostname (max 32 characters). Must be called **before** `WiFi.begin()`.
+
+```arduino
+setHostname(const char *hostname);
+const char *getHostname();
+```
+
+### useStaticBuffers
+
+Controls whether the Wi-Fi driver uses static or dynamic memory allocation for buffers.
+
+```arduino
+static void useStaticBuffers(bool bufferMode);
+```
+
+Pass `true` for static allocation (better throughput in multitasking applications) or `false` for dynamic allocation (lower memory usage, default).
+
+### setDualAntennaConfig
+
+Configures dual-antenna mode for the ESP32-WROOM-DA module or other ESP32 boards with an RF switch.
+
+```arduino
+bool setDualAntennaConfig(uint8_t gpio_ant1, uint8_t gpio_ant2,
+                          wifi_rx_ant_t rx_mode, wifi_tx_ant_t tx_mode);
+```
+
+## NetworkClient and NetworkServer
+
+`WiFiClient` and `WiFiServer` are available as `NetworkClient` and `NetworkServer` in the unified network API.
+
+```arduino
+#include <WiFi.h>
+#include <NetworkClient.h>
+
+NetworkClient client;
+
+void loop() {
+  if (!client.connect("api.example.com", 80)) return;
+
+  client.print("GET / HTTP/1.1\r\nHost: api.example.com\r\n\r\n");
+
+  while (client.available()) {
+    Serial.write(client.read());
+  }
+  client.stop();
+  delay(10000);
+}
+```

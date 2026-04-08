@@ -1,0 +1,441 @@
+---
+title: "OpenThread"
+description: "Build IPv6-based Thread mesh network devices using ESP32-H2, ESP32-C6, or ESP32-C5."
+---
+
+Thread is an IPv6-based, low-power mesh networking protocol designed for smart home and IoT applications. It provides secure, reliable, and scalable connectivity for battery-powered devices, with self-healing mesh topology and support for 250+ nodes per network.
+
+The Arduino OpenThread library is built on [ESP OpenThread](https://github.com/espressif/esp-openthread) and provides two programming interfaces:
+
+- **Classes API** — object-oriented classes (`OpenThread`, `DataSet`) that call OpenThread API functions directly.
+- **CLI Helper Functions API** — utility functions (`otGetRespCmd`, `otExecCommand`, `otPrintRespCLI`) plus the `OpenThreadCLI` Stream class for interactive or programmatic CLI access.
+
+<Note>
+  OpenThread requires a chip with an IEEE 802.15.4 radio. Supported chips: **ESP32-H2**, **ESP32-C6**, and **ESP32-C5**. Thread support must be enabled via `CONFIG_OPENTHREAD_ENABLED` — this is done automatically when using the ESP32 Arduino OpenThread library.
+</Note>
+
+## Network topology
+
+```
+                       ┌─────────────────┐
+                       │     Internet    │
+                       └─────────────────┘
+                                ▲
+                                │
+                       ┌─────────────────┐
+                       │  Wi-Fi Router   │
+                       └─────────────────┘
+                                │
+                ┌───────────────┴───────────────┐
+                │                               │
+                ▼                               ▼
+    ┌───────────────────────┐         ┌──────────────────┐
+    │  Other Wi-Fi Devices  │         │  Thread Border   │
+    │                       │         │     Router       │
+    └───────────────────────┘         └──────────────────┘
+                                                │
+                                                │ Thread Network
+                          ┌─────────────────────┼─────────────────────┐
+                          │                     │                     │
+                          ▼                     ▼                     ▼
+                  ┌───────────────┐     ┌───────────────┐     ┌───────────────┐
+                  │ Thread Leader │◄───►│ Thread Router │◄───►│ Thread Child  │
+                  └───────────────┘     └───────────────┘     └───────────────┘
+```
+
+**Device roles:**
+
+| Role | Description |
+|---|---|
+| `OT_ROLE_LEADER` | Manages the network, assigns router IDs. Requires mains power. |
+| `OT_ROLE_ROUTER` | Routes messages, extends range. Requires mains power. |
+| `OT_ROLE_CHILD` | End device that can sleep. Suitable for battery operation. |
+| `OT_ROLE_DETACHED` | Not currently participating in a Thread network. |
+| `OT_ROLE_DISABLED` | The Thread stack is disabled. |
+
+A **Thread Border Router** connects a Thread network to other IP networks (e.g., Wi-Fi). It can run on any Thread device role and can act as a gateway to other protocols.
+
+## Initialization order
+
+<Steps>
+  <Step title="Initialize the OpenThread stack">
+    ```arduino
+    OpenThread::begin();       // static — call once
+    while (!OThread) {
+      delay(100);
+    }
+    ```
+  </Step>
+  <Step title="(Optional) Initialize the CLI">
+    ```arduino
+    OThreadCLI.begin();
+    OThreadCLI.startConsole(Serial, true, "ot> ");
+    ```
+  </Step>
+  <Step title="Create and configure a dataset">
+    ```arduino
+    DataSet dataset;
+    dataset.initNew();
+    dataset.setNetworkName("MyThreadNetwork");
+    dataset.setChannel(15);
+    ```
+  </Step>
+  <Step title="Commit the dataset and start the network">
+    ```arduino
+    OThread.commitDataSet(dataset);
+    OThread.start();
+    OThread.networkInterfaceUp();
+    ```
+  </Step>
+  <Step title="Wait until attached">
+    ```arduino
+    while (OpenThread::otGetDeviceRole() == OT_ROLE_DETACHED) {
+      delay(100);
+    }
+    ```
+  </Step>
+</Steps>
+
+## OpenThread class API
+
+Access the global singleton as `OThread`.
+
+### Stack management
+
+```arduino
+static void begin(bool OThreadAutoStart = true);
+static void end();
+operator bool() const;   // true if stack is running
+```
+
+`OThreadAutoStart = true` (default) attempts to start Thread from the active NVS dataset or ESP-IDF defaults.
+
+### Network control
+
+```arduino
+void start();               // enable Thread network
+void stop();                // disable Thread network
+void networkInterfaceUp();  // bring IPv6 interface up (equivalent to ifconfig up)
+void networkInterfaceDown();
+```
+
+### Dataset management
+
+```arduino
+void commitDataSet(const DataSet &dataset);
+const DataSet &getCurrentDataSet() const;
+```
+
+### Network information
+
+```arduino
+String getNetworkName() const;
+uint8_t getChannel() const;
+uint16_t getPanId() const;
+const uint8_t *getExtendedPanId() const;  // 8-byte array
+const uint8_t *getNetworkKey() const;     // 16-byte array
+```
+
+### Device role
+
+```arduino
+static ot_device_role_t otGetDeviceRole();
+static const char *otGetStringDeviceRole();
+static void otPrintNetworkInformation(Stream &output);
+```
+
+### Address management
+
+```arduino
+IPAddress getMeshLocalEid() const;
+IPAddress getRloc() const;
+uint16_t getRloc16() const;
+IPAddress getLeaderRloc() const;
+const otMeshLocalPrefix *getMeshLocalPrefix() const;
+
+size_t getUnicastAddressCount() const;
+IPAddress getUnicastAddress(size_t index) const;
+std::vector<IPAddress> getAllUnicastAddresses() const;
+
+size_t getMulticastAddressCount() const;
+IPAddress getMulticastAddress(size_t index) const;
+std::vector<IPAddress> getAllMulticastAddresses() const;
+
+void clearUnicastAddressCache() const;
+void clearMulticastAddressCache() const;
+void clearAllAddressCache() const;
+```
+
+Addresses are cached for performance. Call `clearAllAddressCache()` to force a refresh.
+
+### Advanced
+
+```arduino
+otInstance *getInstance();  // direct OpenThread instance access
+```
+
+## DataSet class API
+
+`DataSet` holds the operational parameters for a Thread network.
+
+```arduino
+DataSet();
+void clear();
+void initNew();   // generate a dataset with random key/extPanId (requires begin() first)
+```
+
+### Setters
+
+```arduino
+void setNetworkName(const char *name);       // max 16 characters
+void setChannel(uint8_t channel);            // 11–26
+void setPanId(uint16_t panId);
+void setNetworkKey(const uint8_t *key);      // 16-byte array
+void setExtendedPanId(const uint8_t *extPanId); // 8-byte array
+```
+
+### Getters
+
+```arduino
+const char *getNetworkName() const;
+uint8_t getChannel() const;
+uint16_t getPanId() const;
+const uint8_t *getNetworkKey() const;
+const uint8_t *getExtendedPanId() const;
+const otOperationalDataset &getDataset() const;
+```
+
+## OpenThreadCLI class API
+
+`OpenThreadCLI` implements the Arduino `Stream` interface.
+
+```arduino
+void begin();
+void end();
+operator bool() const;  // true if CLI is running
+
+void startConsole(Stream &otStream, bool echoback = true,
+                  const char *prompt = "ot> ");
+void stopConsole();
+void setStream(Stream &otStream);
+void setEchoBack(bool echoback);
+void setPrompt(char *prompt);
+void onReceive(OnReceiveCb_t func);  // callback on complete CLI response line
+
+size_t setTxBufferSize(size_t tx_queue_len);  // default: 256
+size_t setRxBufferSize(size_t rx_queue_len);  // default: 1024
+
+// Stream interface
+size_t write(uint8_t c);
+int available();
+int read();
+int peek();
+void flush();
+```
+
+## CLI helper functions API
+
+```arduino
+// Execute cmd, store response in resp buffer. Returns true on success.
+bool otGetRespCmd(const char *cmd, char *resp = NULL,
+                  uint32_t respTimeout = 5000);
+
+// Execute cmd with arg. Returns true on success.
+bool otExecCommand(const char *cmd, const char *arg,
+                   ot_cmd_return_t *returnCode = NULL);
+
+// Execute cmd and print response to output stream. Returns true on success.
+bool otPrintRespCLI(const char *cmd, Stream &output, uint32_t respTimeout);
+```
+
+`ot_cmd_return_t` structure:
+
+```arduino
+typedef struct {
+  int errorCode;
+  String errorMessage;
+} ot_cmd_return_t;
+```
+
+## Example: Classes API — new Thread network
+
+```arduino
+#include <OThread.h>
+
+void setup() {
+  Serial.begin(115200);
+
+  // Initialize OpenThread stack
+  OpenThread::begin();
+  while (!OThread) {
+    delay(100);
+  }
+
+  // Create and configure dataset
+  DataSet dataset;
+  dataset.initNew();
+  dataset.setNetworkName("MyThreadNetwork");
+  dataset.setChannel(15);
+
+  uint8_t networkKey[16] = {0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77,
+                             0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff};
+  dataset.setNetworkKey(networkKey);
+
+  // Apply dataset and start network
+  OThread.commitDataSet(dataset);
+  OThread.start();
+  OThread.networkInterfaceUp();
+
+  // Wait until attached
+  while (OpenThread::otGetDeviceRole() == OT_ROLE_DETACHED) {
+    delay(100);
+  }
+
+  OpenThread::otPrintNetworkInformation(Serial);
+  Serial.printf("Mesh Local EID: %s\r\n",
+                OThread.getMeshLocalEid().toString().c_str());
+  Serial.printf("RLOC: %s\r\n", OThread.getRloc().toString().c_str());
+  Serial.printf("RLOC16: 0x%04x\r\n", OThread.getRloc16());
+}
+
+void loop() {
+  ot_device_role_t role = OpenThread::otGetDeviceRole();
+  Serial.printf("Current role: %s\r\n", OpenThread::otGetStringDeviceRole());
+
+  switch (role) {
+    case OT_ROLE_LEADER:
+      Serial.println("This device is the Thread Leader");
+      break;
+    case OT_ROLE_ROUTER:
+      Serial.println("This device is a Thread Router");
+      break;
+    case OT_ROLE_CHILD:
+      Serial.println("This device is a Thread Child");
+      break;
+    case OT_ROLE_DETACHED:
+      Serial.println("Not attached to a network");
+      break;
+    case OT_ROLE_DISABLED:
+      Serial.println("Thread is disabled");
+      break;
+  }
+  delay(5000);
+}
+```
+
+## Example: CLI API — interactive console
+
+<Tabs>
+  <Tab title="Interactive console">
+    ```arduino
+    #include <OThread.h>
+    #include <OThreadCLI.h>
+
+    void setup() {
+      Serial.begin(115200);
+
+      OpenThread::begin();
+      while (!OThread) {
+        delay(100);
+      }
+
+      OThreadCLI.begin();
+      OThreadCLI.startConsole(Serial, true, "ot> ");
+
+      Serial.println("OpenThread CLI ready. Type commands below.");
+    }
+
+    void loop() {}
+    ```
+  </Tab>
+  <Tab title="Programmatic CLI">
+    ```arduino
+    #include <OThread.h>
+    #include <OThreadCLI.h>
+    #include <OThreadCLI_Util.h>
+
+    void setup() {
+      Serial.begin(115200);
+
+      OpenThread::begin();
+      while (!OThread) {
+        delay(100);
+      }
+
+      OThreadCLI.begin();
+      while (!OThreadCLI) {
+        delay(100);
+      }
+
+      // Get network state
+      char resp[256];
+      if (otGetRespCmd("state", resp)) {
+        Serial.printf("Thread state: %s\r\n", resp);
+      }
+
+      // Set network name
+      ot_cmd_return_t errorInfo;
+      if (otExecCommand("networkname", "MyThreadNetwork", &errorInfo)) {
+        Serial.println("Network name set");
+      } else {
+        Serial.printf("Error %d: %s\r\n",
+                      errorInfo.errorCode,
+                      errorInfo.errorMessage.c_str());
+      }
+
+      // Set channel and bring interface up
+      otExecCommand("channel", "15", NULL);
+      otExecCommand("ifconfig", "up", NULL);
+
+      // Print all IP addresses
+      otPrintRespCLI("ipaddr", Serial, 5000);
+    }
+
+    void loop() {}
+    ```
+  </Tab>
+</Tabs>
+
+## Common CLI commands
+
+| Command | Description |
+|---|---|
+| `state` | Current Thread state |
+| `networkname <name>` | Set or get network name |
+| `channel <ch>` | Set or get channel (11–26) |
+| `panid <panid>` | Set or get PAN ID |
+| `extpanid <extpanid>` | Set or get extended PAN ID |
+| `networkkey <key>` | Set or get network key |
+| `ifconfig up` | Bring network interface up |
+| `ifconfig down` | Bring network interface down |
+| `ipaddr` | List all IPv6 addresses |
+| `ipmaddr` | List multicast addresses |
+| `rloc16` | Get RLOC16 |
+| `leaderdata` | Get leader data |
+| `router table` | Get router table |
+| `child table` | Get child table |
+
+## Troubleshooting
+
+<AccordionGroup>
+  <Accordion title="Thread network not starting">
+    - Verify the chip has IEEE 802.15.4 support (ESP32-H2, ESP32-C6, ESP32-C5).
+    - Check that `OpenThread::begin()` is called before using any Thread functions.
+    - Check Serial Monitor for initialization errors.
+  </Accordion>
+  <Accordion title="Device stays detached (won't join)">
+    - Verify all dataset parameters match the target network (name, key, channel, extPanId).
+    - Ensure the device is within range.
+    - Confirm `networkInterfaceUp()` has been called after `start()`.
+  </Accordion>
+  <Accordion title="Dataset not applying">
+    - Call `OpenThread::begin()` before `dataset.initNew()`.
+    - Set all required parameters: network name, network key, and channel.
+    - Verify the dataset matches the target network before calling `commitDataSet()`.
+  </Accordion>
+  <Accordion title="CLI commands not responding">
+    - Ensure `OThreadCLI.begin()` is called after `OpenThread::begin()`.
+    - Wait for `OThreadCLI` to be `true` before sending commands.
+    - Check Serial Monitor for CLI initialization errors.
+  </Accordion>
+</AccordionGroup>

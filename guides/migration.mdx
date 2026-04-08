@@ -1,0 +1,319 @@
+---
+title: "Migration from v2.x to v3.x"
+description: "Breaking changes, API renames, and new features to know when upgrading from Arduino ESP32 v2.x to v3.x."
+---
+
+Arduino ESP32 v3.0 is based on ESP-IDF 5.1, replacing the ESP-IDF 4.4 base used in v2.x. This change brings many new features but also introduces breaking API changes across multiple peripherals. Use this guide to update your sketch.
+
+<Warning>
+  All examples shipped with v3.0.0 have been updated for the new API. Examples from versions earlier than 3.0.0 are **not compatible** with v3.0.0 or later. Check the [release notes](https://github.com/espressif/arduino-esp32/releases) for a full list of changes.
+</Warning>
+
+## Checking compatibility at compile time
+
+If you maintain a library that must support both v2.x and v3.x, use conditional compilation to branch on the core version:
+
+```cpp
+#ifdef ESP_ARDUINO_VERSION_MAJOR
+#if ESP_ARDUINO_VERSION >= ESP_ARDUINO_VERSION_VAL(3, 0, 0)
+  // Code for version 3.x
+#else
+  // Code for version 2.x
+#endif
+#else
+  // Code for version 1.x
+#endif
+```
+
+To print the running core version at startup:
+
+```cpp
+Serial.printf("ESP32 Arduino core version: %s\n", ESP_ARDUINO_VERSION_STR);
+```
+
+## Build system changes
+
+### Compilation flags
+
+<Warning>
+  If your project passes extra flags in the compilation process, those flags now **overwrite** some required default flags. To avoid build failures, make sure your C and C++ extra flags include `-MMD -c`.
+</Warning>
+
+## API changes by peripheral
+
+### ADC
+
+<Warning>
+  The following ADC functions have been **removed** and have no direct replacement:
+  - `analogSetClockDiv`
+  - `adcAttachPin`
+  - `analogSetVRefPin`
+</Warning>
+
+### BLE
+
+<Warning>
+  The following BLE API changes are **breaking**:
+</Warning>
+
+- Return and parameter types changed from `std::string` to Arduino `String`.
+- UUID data type changed from `uint16_t` to the `BLEUUID` class.
+- `BLEScan::start` and `BLEScan::getResults` now return `BLEScanResults*` (pointer) instead of `BLEScanResults` (value).
+
+Update your code wherever you pass or receive UUIDs or scan results:
+
+```cpp
+// v2.x
+std::string deviceName = pDevice->getName();
+uint16_t serviceUUID = 0x180D;
+
+// v3.x
+String deviceName = pDevice->getName();
+BLEUUID serviceUUID((uint16_t)0x180D);
+```
+
+### Hall sensor
+
+<Warning>
+  Hall sensor support has been **removed** entirely. The `hallRead` function no longer exists.
+</Warning>
+
+### I2S
+
+The I2S driver has been completely redesigned to use the new ESP-IDF 5.x driver. The old API is not compatible with v3.x. See the [I2S API reference](/api/i2s) for the new interface.
+
+### LEDC
+
+The LEDC API was simplified and now integrates with the Peripheral Manager. Channels are assigned to pins automatically — you no longer manage channel numbers yourself.
+
+<Warning>
+  The following functions have been **removed**:
+  - `ledcSetup`
+  - `ledcAttachPin`
+</Warning>
+
+**New functions in v3.x:**
+
+| Function | Description |
+|----------|-------------|
+| `ledcAttach(pin, freq, resolution)` | Replaces both `ledcSetup` and `ledcAttachPin`. |
+| `ledcOutputInvert(pin, inverted)` | Inverts the output on a given pin. |
+| `ledcFade(pin, targetDuty, maxFadeTime)` | Sets up and starts a fade. |
+| `ledcFadeWithInterrupt(pin, targetDuty, maxFadeTime, callback)` | Fade with a completion interrupt. |
+| `ledcFadeWithInterruptArg(pin, targetDuty, maxFadeTime, callback, arg)` | Fade with interrupt and argument. |
+
+**Changed functions:**
+
+- `ledcDetachPin` renamed to `ledcDetach`.
+- All functions that previously accepted a `channel` parameter now accept `pin` instead.
+
+```cpp
+// v2.x
+ledcSetup(0, 5000, 8);   // channel 0, 5 kHz, 8-bit
+ledcAttachPin(18, 0);
+ledcWrite(0, 128);
+ledcDetachPin(18);
+
+// v3.x
+ledcAttach(18, 5000, 8); // pin 18, 5 kHz, 8-bit
+ledcWrite(18, 128);
+ledcDetach(18);
+```
+
+### RMT
+
+The RMT API has been redesigned for the ESP-IDF 5.x driver. See the [RMT API reference](/api/rmt) for the full new interface.
+
+<Warning>
+  The following functions have been **removed**:
+  - `_rmtDumpStatus`
+  - `rmtSetTick`
+  - `rmtWriteBlocking`
+  - `rmtEnd`
+  - `rmtBeginReceive`
+  - `rmtReadData`
+</Warning>
+
+**New functions in v3.x:**
+
+| Function | Description |
+|----------|-------------|
+| `rmtSetEOT` | Sets the end-of-transmission mark. |
+| `rmtWriteAsync` | Sends data asynchronously (non-blocking). |
+| `rmtTransmitCompleted` | Returns `true` when the async transmit is done. |
+| `rmtSetRxMinThreshold` | Sets the minimum idle threshold for receive. |
+
+**Key changes to existing functions:**
+
+- All functions that previously accepted `rmt_obj_t* rmt` now accept `int pin` instead.
+- `rmtInit` now returns `bool` and takes `rmt_ch_dir_t channel_direction` and `uint32_t frequency_Hz` instead of `bool tx_not_rx`.
+- `rmtWrite` is now **blocking** — it only returns after all data is sent or a timeout occurs. Use `rmtWriteAsync` for non-blocking sends.
+- `rmtWrite` has a new `uint32_t timeout_ms` parameter.
+- `rmtLoop` renamed to `rmtWriteLooping`.
+- `rmtRead` signature changed to `rmtRead(int pin, rmt_data_t* data, size_t *num_rmt_symbols, uint32_t timeout_ms)`.
+- `rmtSetRxThreshold` renamed to `rmtSetRxMaxThreshold`; parameter changed from `uint32_t value` to `uint16_t idle_thres_ticks`.
+- `rmtSetCarrier` parameters changed from `uint32_t low, uint32_t high` to `uint32_t frequency_Hz, float duty_percent`.
+
+### SigmaDelta
+
+SigmaDelta has been refactored for the ESP-IDF 5.x driver. The new API uses `sigmaDeltaAttach` and `sigmaDeltaWrite` for PWM output on supported GPIOs.
+
+<Warning>
+  The following functions have been **removed**:
+  - `sigmaDeltaSetup`
+  - `sigmaDeltaRead`
+</Warning>
+
+**New functions in v3.x:**
+
+| Function | Description |
+|----------|-------------|
+| `sigmaDeltaAttach(pin, freq)` | Replaces `sigmaDeltaSetup`; acquires a channel automatically. |
+
+**Changed functions:**
+
+- `sigmaDeltaDetachPin` renamed to `sigmaDeltaDetach`.
+- `sigmaDeltaWrite` parameter `channel` changed to `pin`.
+
+### Timer
+
+The Timer API has been significantly simplified. See the [Timer API reference](/api/timers) for the full new interface.
+
+<Warning>
+  The following functions have been **removed**:
+  - `timerGetConfig` / `timerSetConfig`
+  - `timerSetDivider` / `timerGetDivider`
+  - `timerSetCountUp` / `timerGetCountUp`
+  - `timerSetAutoReload` / `timerGetAutoReload`
+  - `timerAlarmEnable` / `timerAlarmDisable`
+  - `timerAlarmWrite` / `timerAlarmEnabled`
+  - `timerAlarmRead` / `timerAlarmReadMicros` / `timerAlarmReadSeconds`
+  - `timerAttachInterruptFlag`
+</Warning>
+
+**New functions in v3.x:**
+
+| Function | Description |
+|----------|-------------|
+| `timerAlarm(timer, alarm_value, auto_reload, reload_count)` | Merges `timerAlarmWrite` and `timerAlarmEnable` into a single call. |
+| `timerGetFrequency(timer)` | Returns the actual frequency of the timer. |
+| `timerAttachInterruptArg(timer, callback, arg)` | Attaches an interrupt with an argument. |
+
+**Changed functions:**
+
+- `timerBegin` now takes only **one parameter** (frequency in Hz). The divider is calculated automatically from available clock sources.
+- `timerAttachInterrupt` now takes only **two parameters** — the `edge` parameter has been removed.
+
+```cpp
+// v2.x
+hw_timer_t *timer = timerBegin(0, 80, true);
+timerAttachInterrupt(timer, &onTimer, true);
+timerAlarmWrite(timer, 1000000, true);
+timerAlarmEnable(timer);
+
+// v3.x
+hw_timer_t *timer = timerBegin(1000000); // 1 MHz
+timerAttachInterrupt(timer, &onTimer);
+timerAlarm(timer, 1000000, true, 0);
+```
+
+### UART (HardwareSerial)
+
+**Changed function signatures:**
+
+- `setHwFlowCtrlMode`: parameter `uint8_t mode` changed to `SerialHwFlowCtrl mode`.
+- `setMode`: parameter `uint8_t mode` changed to `SerialMode mode`.
+
+**Default pin changes:**
+
+<Warning>
+  Default UART pins have changed for some SoCs to avoid conflicts with other peripherals:
+</Warning>
+
+| SoC | UART | Old RX / TX | New RX / TX |
+|-----|------|-------------|-------------|
+| ESP32 | UART1 | — | GPIO26 / GPIO27 |
+| ESP32 | UART2 | — | GPIO4 / GPIO25 |
+| ESP32-S2 | UART1 | — | GPIO4 / GPIO5 |
+
+**Functional improvements in v3.x:**
+
+- You can now detach UART0 pins by calling `end()` without a prior `begin()`.
+- You can call `setPins()` before `begin()` in any order.
+- `setPins()` automatically detaches any previous pins that have changed.
+- `begin(baud, rx, tx)` automatically detaches any previously attached pins.
+- Passing `-1` for a pin in `begin()` or `setPins()` leaves that pin unchanged.
+- `begin(baud)` without pin arguments will not change pins already set by a previous `begin(baud, rx, tx)` or `setPins()`.
+
+### Wi-Fi
+
+**Functional changes:**
+
+<Warning>
+  `WiFiClient` and `WiFiUDP` no longer clear the receive buffer on `flush()`. Use the new `clear()` method to discard received data. Currently `flush()` does nothing in `WiFiClient`, `WiFiClientSecure`, and `WiFiUDP`.
+</Warning>
+
+- `WiFiServer::available()` is now **deprecated**. Use `WiFiServer::accept()` instead — both have the same functionality, but `available()` conflicts with its expected Arduino semantics.
+- `WiFiServer` write functions inherited from `Print` have been removed because `WiFiServer` does not manage connected client objects. The unimplemented `stopAll()` method has also been removed.
+
+```cpp
+// v2.x
+WiFiClient client = server.available();
+
+// v3.x
+WiFiClient client = server.accept();
+```
+
+## Summary checklist
+
+Use this checklist when updating an existing v2.x sketch:
+
+<AccordionGroup>
+  <Accordion title="ADC">
+    - [ ] Remove all calls to `analogSetClockDiv`, `adcAttachPin`, and `analogSetVRefPin`.
+  </Accordion>
+  <Accordion title="BLE">
+    - [ ] Replace `std::string` with `String` for BLE names and values.
+    - [ ] Replace `uint16_t` UUIDs with `BLEUUID` objects.
+    - [ ] Update code that stores `BLEScanResults` by value to use a pointer.
+  </Accordion>
+  <Accordion title="Hall sensor">
+    - [ ] Remove all calls to `hallRead`.
+  </Accordion>
+  <Accordion title="LEDC">
+    - [ ] Replace `ledcSetup` + `ledcAttachPin` with `ledcAttach(pin, freq, resolution)`.
+    - [ ] Replace all `channel` arguments with the corresponding `pin` number.
+    - [ ] Rename `ledcDetachPin` to `ledcDetach`.
+  </Accordion>
+  <Accordion title="RMT">
+    - [ ] Remove calls to deleted functions and replace with new equivalents.
+    - [ ] Replace `rmt_obj_t*` parameters with `int pin`.
+    - [ ] Replace `rmtWriteBlocking` with `rmtWrite` (now blocking by default).
+    - [ ] Use `rmtWriteAsync` where you need non-blocking sends.
+    - [ ] Rename `rmtLoop` to `rmtWriteLooping`.
+  </Accordion>
+  <Accordion title="SigmaDelta">
+    - [ ] Replace `sigmaDeltaSetup` with `sigmaDeltaAttach(pin, freq)`.
+    - [ ] Remove calls to `sigmaDeltaRead`.
+    - [ ] Rename `sigmaDeltaDetachPin` to `sigmaDeltaDetach`.
+    - [ ] Replace `channel` arguments with `pin` in `sigmaDeltaWrite`.
+  </Accordion>
+  <Accordion title="Timer">
+    - [ ] Replace `timerBegin(num, divider, countUp)` with `timerBegin(frequency_Hz)`.
+    - [ ] Replace `timerAlarmWrite` + `timerAlarmEnable` with `timerAlarm`.
+    - [ ] Remove the `edge` argument from `timerAttachInterrupt`.
+    - [ ] Remove calls to all other deleted timer functions.
+  </Accordion>
+  <Accordion title="UART">
+    - [ ] Update `setHwFlowCtrlMode` and `setMode` call sites to pass the typed enum.
+    - [ ] Verify that your wiring matches the new default UART pins for your SoC.
+  </Accordion>
+  <Accordion title="Wi-Fi">
+    - [ ] Replace `server.available()` with `server.accept()`.
+    - [ ] Replace `client.flush()` (if used to discard received data) with `client.clear()`.
+    - [ ] Remove any calls to `WiFiServer` print/write methods or `stopAll()`.
+  </Accordion>
+  <Accordion title="Build flags">
+    - [ ] Ensure extra C/C++ compile flags include `-MMD -c` if you set custom flags.
+  </Accordion>
+</AccordionGroup>

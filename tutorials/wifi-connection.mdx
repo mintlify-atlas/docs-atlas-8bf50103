@@ -1,0 +1,190 @@
+---
+title: "Tutorial: Wi-Fi connection"
+description: "Connect your ESP32 to a WPA2 Wi-Fi network and make a TCP request. Uses WiFiMulti and NetworkClient to fetch a response from a remote server."
+---
+
+## Introduction
+
+The ESP32 has a built-in Wi-Fi radio that supports 802.11 b/g/n on the 2.4 GHz band (and 5 GHz on supported variants). This tutorial shows how to join a WPA2 network and open a raw TCP connection to a server, then read the response back over Serial.
+
+By the end of this tutorial you will understand:
+
+- How to add network credentials and connect with `WiFiMulti`
+- How to wait for a connection and print the assigned IP address
+- How to open a TCP socket with `NetworkClient`
+- How to send a raw HTTP request and read the response
+
+## What you need
+
+- An ESP32 development board
+- A 2.4 GHz WPA2 Wi-Fi access point
+- The SSID and password for that network
+- A USB cable
+
+<Note>
+The ESP32 built-in Wi-Fi only connects to 2.4 GHz networks by default. Dual-band (2.4/5 GHz) support is available on ESP32-S3 and some other variants with appropriate firmware.
+</Note>
+
+## The sketch
+
+The sketch below is based on the `WiFiClientBasic` example shipped with the arduino-esp32 library. It uses `WiFiMulti` so you can add more than one network — the board connects to whichever is in range.
+
+```arduino wifi-connection.ino
+#include <Arduino.h>
+#include <WiFi.h>
+#include <WiFiMulti.h>
+
+WiFiMulti WiFiMulti;
+
+void setup() {
+  Serial.begin(115200);
+  delay(10);
+
+  // Add your network credentials.
+  // You can call addAP() multiple times to register backup networks.
+  WiFiMulti.addAP("YOUR_SSID", "YOUR_PASSWORD");
+
+  Serial.println();
+  Serial.print("Waiting for WiFi... ");
+
+  // run() returns WL_CONNECTED once a network from the list is joined.
+  while (WiFiMulti.run() != WL_CONNECTED) {
+    Serial.print(".");
+    delay(500);
+  }
+
+  Serial.println("");
+  Serial.println("WiFi connected");
+  Serial.print("IP address: ");
+  Serial.println(WiFi.localIP());
+
+  delay(500);
+}
+
+void loop() {
+  const uint16_t port = 80;
+  const char *host = "example.com";
+
+  Serial.print("Connecting to ");
+  Serial.println(host);
+
+  // NetworkClient opens a TCP connection to the host and port.
+  NetworkClient client;
+
+  if (!client.connect(host, port)) {
+    Serial.println("Connection failed.");
+    Serial.println("Waiting 5 seconds before retrying...");
+    delay(5000);
+    return;
+  }
+
+  // Send a minimal HTTP/1.1 GET request.
+  client.print("GET / HTTP/1.1\r\nHost: example.com\r\nConnection: close\r\n\r\n");
+
+  int maxloops = 0;
+
+  // Wait up to 1 000 ms for the server to reply.
+  while (!client.available() && maxloops < 1000) {
+    maxloops++;
+    delay(1);
+  }
+
+  if (client.available() > 0) {
+    // Read and print the first line of the response.
+    String line = client.readStringUntil('\r');
+    Serial.println(line);
+  } else {
+    Serial.println("client.available() timed out");
+  }
+
+  Serial.println("Closing connection.");
+  client.stop();
+
+  Serial.println("Waiting 5 seconds before restarting...");
+  delay(5000);
+}
+```
+
+### Code breakdown
+
+**`WiFiMulti.addAP(ssid, password)`**  
+Registers a network by SSID and password. Call it multiple times to add fallback networks. `WiFiMulti` scans available access points and connects to the strongest one that matches an entry in the list.
+
+**`WiFiMulti.run()`**  
+Attempts to connect (or stay connected) to one of the registered networks. Returns `WL_CONNECTED` when a connection is established. The `while` loop in `setup()` blocks until the board is on the network, printing a dot every 500 ms to show progress.
+
+**`WiFi.localIP()`**  
+Returns the IP address assigned to the ESP32 by the DHCP server. Printing this confirms that the connection succeeded.
+
+**`NetworkClient`**  
+A TCP socket client. `client.connect(host, port)` resolves the hostname and opens a connection. On failure it returns `false` and the sketch waits five seconds before retrying.
+
+**`client.print("GET / HTTP/1.1\r\n...")`**  
+Sends a raw HTTP GET request over the open socket. This is the lowest-level way to talk to an HTTP server. For more convenient HTTP requests (including HTTPS), use the `HTTPClient` library instead.
+
+**`client.readStringUntil('\r')`**  
+Reads bytes from the TCP receive buffer until it finds a carriage return, then returns everything read as an Arduino `String`. The first line of an HTTP response is the status line, for example `HTTP/1.1 200 OK`.
+
+**`client.stop()`**  
+Closes the TCP connection and releases the socket. Always call this when you are done with a connection.
+
+<Tip>
+Replace `example.com` and port `80` with any TCP server you want to reach. To connect to a local server on your development machine, find its IP address (e.g., `192.168.1.10`) and make sure your firewall allows inbound connections on the chosen port.
+</Tip>
+
+<Warning>
+Avoid storing credentials directly in source code that you commit to version control. Use a separate `secrets.h` file listed in `.gitignore`, or read credentials from NVS using the Preferences library.
+</Warning>
+
+## Steps
+
+<Steps>
+  <Step title="Update the credentials">
+    Replace `"YOUR_SSID"` and `"YOUR_PASSWORD"` in the sketch with the SSID and password of your 2.4 GHz Wi-Fi network.
+  </Step>
+
+  <Step title="Upload the sketch">
+    Select your board and port in the Arduino IDE, then click **Upload**.
+  </Step>
+
+  <Step title="Open the Serial Monitor">
+    Go to **Tools → Serial Monitor** and set the baud rate to **115200**.
+  </Step>
+
+  <Step title="Wait for the connection">
+    Watch for the sequence of dots followed by `WiFi connected` and an IP address. This confirms the ESP32 joined the network and received an IP from DHCP.
+  </Step>
+
+  <Step title="Check the HTTP response">
+    After the connection phase, the sketch connects to `example.com` on port 80, sends a GET request, and prints the first line of the HTTP response — typically `HTTP/1.1 200 OK`. It then waits five seconds and repeats.
+  </Step>
+</Steps>
+
+## Expected output
+
+```
+Waiting for WiFi... .....
+WiFi connected
+IP address: 192.168.1.42
+
+Connecting to example.com
+HTTP/1.1 200 OK
+Closing connection.
+Waiting 5 seconds before restarting...
+
+Connecting to example.com
+HTTP/1.1 200 OK
+Closing connection.
+Waiting 5 seconds before restarting...
+```
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="BLE scanner" href="/tutorials/ble-scanner" icon="bluetooth">
+    Scan for nearby Bluetooth Low Energy devices and print their advertisements.
+  </Card>
+  <Card title="OTA update" href="/tutorials/ota-update" icon="arrow-up-from-bracket">
+    Upload new firmware wirelessly over your Wi-Fi network using ArduinoOTA.
+  </Card>
+</CardGroup>

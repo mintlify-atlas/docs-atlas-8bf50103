@@ -1,0 +1,82 @@
+---
+title: "DAC"
+description: "Generate analog output voltages using the on-chip digital-to-analog converter."
+---
+
+The DAC (Digital-to-Analog Converter) converts a digital value into an analog voltage on a dedicated output pin. This is useful for generating reference voltages, audio signals, controlling analog circuits, and driving transistors.
+
+<Note>
+The DAC peripheral is only available on **ESP32** and **ESP32-S2**. Other ESP32 variants do not have a hardware DAC. For analog output on those chips, use the LEDC peripheral to generate a PWM signal and filter it externally.
+</Note>
+
+## DAC pins
+
+| SoC | DAC channel 1 | DAC channel 2 |
+|---|---|---|
+| ESP32 | GPIO 25 | GPIO 26 |
+| ESP32-S2 | GPIO 17 | GPIO 18 |
+
+Each channel produces an 8-bit output, providing 256 voltage steps between 0 V and 3.3 V (approximately 12.9 mV per step).
+
+## API reference
+
+### `dacWrite`
+
+Sets the output voltage on a DAC pin.
+
+```arduino
+void dacWrite(uint8_t pin, uint8_t value);
+```
+
+<ParamField path="pin" type="uint8_t" required>
+  DAC output pin. Must be one of the DAC-capable pins listed in the table above.
+</ParamField>
+
+<ParamField path="value" type="uint8_t" required>
+  Output level from `0` (0 V) to `255` (3.3 V).
+</ParamField>
+
+---
+
+### `dacDisable`
+
+Disables DAC output on the specified pin, releasing the GPIO for other use.
+
+```arduino
+void dacDisable(uint8_t pin);
+```
+
+<ParamField path="pin" type="uint8_t" required>
+  DAC output pin to disable.
+</ParamField>
+
+---
+
+## Example
+
+```arduino
+#include <Arduino.h>
+
+// ESP32: DAC channel 1 = GPIO 25, DAC channel 2 = GPIO 26
+#define DAC_PIN 25
+
+void setup() {
+  Serial.begin(115200);
+}
+
+void loop() {
+  // Sweep voltage from 0 V to 3.3 V and back
+  for (int value = 0; value <= 255; value++) {
+    dacWrite(DAC_PIN, value);
+    delay(10);
+  }
+  for (int value = 255; value >= 0; value--) {
+    dacWrite(DAC_PIN, value);
+    delay(10);
+  }
+}
+```
+
+<Tip>
+To generate a sine wave or other waveform, pre-compute the sample values into an array and write them to the DAC in a loop or using a timer interrupt. For audio output, pair the DAC with an I2S DMA driver instead.
+</Tip>

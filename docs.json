@@ -1,122 +1,105 @@
 {
   "$schema": "https://mintlify.com/docs.json",
-  "theme": "mint",
-  "name": "Mint Starter Kit",
+  "name": "Arduino ESP32",
+  "theme": "aspen",
   "colors": {
-    "primary": "#16A34A",
-    "light": "#07C983",
-    "dark": "#15803D"
+    "primary": "#94cb04",
+    "light": "#545454"
   },
-  "favicon": "/favicon.svg",
+  "favicon": "https://media.brand.dev/288cc7c4-5cef-4376-950b-bdf0083eedae.png",
+  "navbar": {
+    "primary": {
+      "type": "github",
+      "href": "https://github.com/espressif/arduino-esp32"
+    }
+  },
+  "footer": {
+    "socials": {
+      "github": "https://github.com/espressif/arduino-esp32"
+    }
+  },
   "navigation": {
     "tabs": [
       {
-        "tab": "Guides",
+        "tab": "Documentation",
         "groups": [
           {
-            "group": "Getting started",
+            "group": "Get Started",
             "pages": [
-              "index",
-              "quickstart",
-              "development"
+              "introduction",
+              "installing",
+              "esp-idf-component"
             ]
           },
           {
-            "group": "Customization",
+            "group": "Peripherals",
             "pages": [
-              "essentials/settings",
-              "essentials/navigation"
+              "api/gpio",
+              "api/serial",
+              "api/spi",
+              "api/i2c",
+              "api/i2s",
+              "api/adc",
+              "api/dac",
+              "api/ledc",
+              "api/rmt",
+              "api/touch",
+              "api/timers"
             ]
           },
           {
-            "group": "Writing content",
+            "group": "Connectivity",
             "pages": [
-              "essentials/markdown",
-              "essentials/code",
-              "essentials/images",
-              "essentials/reusable-snippets"
+              "api/wifi",
+              "api/ble",
+              "api/bluetooth",
+              "api/espnow",
+              "api/ethernet",
+              "api/usb"
             ]
           },
           {
-            "group": "AI tools",
+            "group": "Storage & OTA",
             "pages": [
-              "ai-tools/cursor",
-              "ai-tools/claude-code",
-              "ai-tools/windsurf"
+              "api/preferences",
+              "api/filesystems",
+              "api/ota"
+            ]
+          },
+          {
+            "group": "IoT Protocols",
+            "pages": [
+              "api/matter",
+              "api/zigbee",
+              "api/openthread"
+            ]
+          },
+          {
+            "group": "Guides & Troubleshooting",
+            "pages": [
+              "guides/debugging",
+              "guides/migration",
+              "troubleshooting",
+              "faq"
             ]
           }
         ]
       },
       {
-        "tab": "API reference",
+        "tab": "Tutorials",
         "groups": [
           {
-            "group": "API documentation",
+            "group": "Tutorials",
             "pages": [
-              "api-reference/introduction"
-            ]
-          },
-          {
-            "group": "Endpoint examples",
-            "pages": [
-              "api-reference/endpoint/get",
-              "api-reference/endpoint/create",
-              "api-reference/endpoint/delete",
-              "api-reference/endpoint/webhook"
+              "tutorials/blink",
+              "tutorials/gpio-input",
+              "tutorials/wifi-connection",
+              "tutorials/ble-scanner",
+              "tutorials/ota-update"
             ]
           }
         ]
       }
-    ],
-    "global": {
-      "anchors": [
-        {
-          "anchor": "Documentation",
-          "href": "https://mintlify.com/docs",
-          "icon": "book-open-cover"
-        },
-        {
-          "anchor": "Blog",
-          "href": "https://mintlify.com/blog",
-          "icon": "newspaper"
-        }
-      ]
-    }
-  },
-  "logo": {
-    "light": "/logo/light.svg",
-    "dark": "/logo/dark.svg"
-  },
-  "navbar": {
-    "links": [
-      {
-        "label": "Support",
-        "href": "mailto:hi@mintlify.com"
-      }
-    ],
-    "primary": {
-      "type": "button",
-      "label": "Dashboard",
-      "href": "https://dashboard.mintlify.com"
-    }
-  },
-  "contextual": {
-    "options": [
-     "copy",
-     "view",
-     "chatgpt",
-     "claude",
-     "perplexity",
-     "mcp",
-     "cursor",
-     "vscode"
-   ]
-  },
-  "footer": {
-    "socials": {
-      "x": "https://x.com/mintlify",
-      "github": "https://github.com/mintlify",
-      "linkedin": "https://linkedin.com/company/mintlify"
-    }
+    ]
   }
 }

@@ -1,0 +1,201 @@
+---
+title: "SPI"
+description: "Synchronous serial communication using the SPI bus."
+---
+
+SPI (Serial Peripheral Interface) is a synchronous, full-duplex serial protocol used to communicate with peripherals such as displays, SD cards, sensors, and ADCs/DACs. The ESP32 exposes multiple SPI buses through the `SPIClass` API, which is compatible with the Arduino SPI library.
+
+## SPI buses
+
+The available SPI buses depend on the target SoC.
+
+| Constant | ESP32 | Other SoCs | Default pins (ESP32) |
+|---|---|---|---|
+| `VSPI` / `FSPI` | Bus 3 | Bus 0 | SCLK=18, MISO=19, MOSI=23, SS=5 |
+| `HSPI` | Bus 2 | Bus 1 (S2/S3/P4) | SCLK=14, MISO=12, MOSI=13, SS=15 |
+
+<Note>
+On non-ESP32 targets, `VSPI` is redefined to `FSPI`. The SPI pins can be freely remapped to any GPIO through the GPIO matrix.
+</Note>
+
+## Clock divider constants
+
+These constants map to approximate frequencies for compatibility with 16 MHz AVR boards.
+
+| Constant | Frequency |
+|---|---|
+| `SPI_CLOCK_DIV2` | 8 MHz |
+| `SPI_CLOCK_DIV4` | 4 MHz |
+| `SPI_CLOCK_DIV8` | 2 MHz |
+| `SPI_CLOCK_DIV16` | 1 MHz |
+| `SPI_CLOCK_DIV32` | 500 kHz |
+| `SPI_CLOCK_DIV64` | 250 kHz |
+| `SPI_CLOCK_DIV128` | 125 kHz |
+
+## SPI modes
+
+| Constant | CPOL | CPHA | Description |
+|---|---|---|---|
+| `SPI_MODE0` | 0 | 0 | Clock idle low, sample on rising edge |
+| `SPI_MODE1` | 0 | 1 | Clock idle low, sample on falling edge |
+| `SPI_MODE2` | 1 | 0 | Clock idle high, sample on falling edge |
+| `SPI_MODE3` | 1 | 1 | Clock idle high, sample on rising edge |
+
+## Arduino SPI API
+
+The `SPIClass` API follows the standard Arduino specification. The key methods are:
+
+### `begin`
+
+Initializes the SPI bus using default pins.
+
+```arduino
+void begin();
+```
+
+Or with custom pin assignment:
+
+```arduino
+void begin(int8_t sck, int8_t miso, int8_t mosi, int8_t ss);
+```
+
+<ParamField path="sck" type="int8_t">
+  Clock pin. Pass `-1` to use the default.
+</ParamField>
+
+<ParamField path="miso" type="int8_t">
+  Master-in slave-out pin. Pass `-1` to use the default.
+</ParamField>
+
+<ParamField path="mosi" type="int8_t">
+  Master-out slave-in pin. Pass `-1` to use the default.
+</ParamField>
+
+<ParamField path="ss" type="int8_t">
+  Slave-select pin. Pass `-1` to use the default.
+</ParamField>
+
+---
+
+### `end`
+
+Releases the SPI bus.
+
+```arduino
+void end();
+```
+
+---
+
+### `beginTransaction`
+
+Acquires the SPI bus with specified settings. Must be paired with `endTransaction()`.
+
+```arduino
+void beginTransaction(SPISettings settings);
+```
+
+`SPISettings` takes frequency (Hz), bit order (`MSBFIRST` or `LSBFIRST`), and SPI mode:
+
+```arduino
+SPISettings(uint32_t clock, uint8_t bitOrder, uint8_t dataMode)
+```
+
+---
+
+### `endTransaction`
+
+Releases the SPI bus after a transaction.
+
+```arduino
+void endTransaction();
+```
+
+---
+
+### `transfer`
+
+Sends and receives data simultaneously (full-duplex).
+
+```arduino
+uint8_t  transfer(uint8_t data);
+uint16_t transfer16(uint16_t data);
+void     transfer(void *buf, size_t count);
+```
+
+<ParamField path="data" type="uint8_t | uint16_t" required>
+  Byte or word to transmit.
+</ParamField>
+
+<ParamField path="buf" type="void*">
+  Buffer used for simultaneous read/write when transferring multiple bytes.
+</ParamField>
+
+<ParamField path="count" type="size_t">
+  Number of bytes to transfer.
+</ParamField>
+
+---
+
+### `pinSS`
+
+Returns the current slave-select pin number.
+
+```arduino
+int8_t pinSS();
+```
+
+---
+
+## Example
+
+The following example demonstrates using two SPI buses simultaneously (VSPI and HSPI).
+
+```arduino
+#include <Arduino.h>
+#include <SPI.h>
+
+#define HSPI_MISO 12
+#define HSPI_MOSI 13
+#define HSPI_SCLK 14
+#define HSPI_SS   15
+
+#if !defined(CONFIG_IDF_TARGET_ESP32)
+#define VSPI FSPI
+#endif
+
+static const int spiClk = 1000000;  // 1 MHz
+
+SPIClass *vspi = NULL;
+SPIClass *hspi = NULL;
+
+void spiCommand(SPIClass *spi, byte data) {
+  spi->beginTransaction(SPISettings(spiClk, MSBFIRST, SPI_MODE0));
+  digitalWrite(spi->pinSS(), LOW);
+  spi->transfer(data);
+  digitalWrite(spi->pinSS(), HIGH);
+  spi->endTransaction();
+}
+
+void setup() {
+  vspi = new SPIClass(VSPI);
+  hspi = new SPIClass(HSPI);
+
+  // VSPI uses default pins: SCLK=18, MISO=19, MOSI=23, SS=5
+  vspi->begin();
+  hspi->begin(HSPI_SCLK, HSPI_MISO, HSPI_MOSI, HSPI_SS);
+
+  pinMode(vspi->pinSS(), OUTPUT);
+  pinMode(hspi->pinSS(), OUTPUT);
+}
+
+void loop() {
+  spiCommand(vspi, 0b01010101);
+  spiCommand(hspi, 0b11001100);
+  delay(100);
+}
+```
+
+<Tip>
+Always manage SS manually with `digitalWrite` — the Arduino SPI library does not automatically assert the slave-select pin.
+</Tip>

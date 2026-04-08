@@ -1,0 +1,334 @@
+---
+title: "RMT"
+description: "Transmit and receive precisely timed digital pulse sequences using the Remote Control Transceiver."
+---
+
+The RMT (Remote Control Transceiver) peripheral was originally designed for infrared remote control, but its precise timing control makes it suitable for a wide range of protocols including WS2812/NeoPixel LED control, custom communication protocols, and general-purpose pulse generation.
+
+RMT encodes signals as sequences of high/low pulses. Each symbol stores two consecutive pulses, each with a configurable duration and level.
+
+## Memory blocks
+
+Each RMT channel requires one or more memory blocks. The number available varies by SoC.
+
+| SoC | Memory blocks | Notes |
+|---|---|---|
+| ESP32 | 8 total | Shared between TX and RX |
+| ESP32-S2 | 4 total | Shared between TX and RX |
+| ESP32-S3 | 4 TX + 4 RX | Separate TX/RX memory |
+| ESP32-C3 | 2 TX + 2 RX | Separate TX/RX memory |
+| ESP32-C5 | 2 TX + 2 RX | Separate TX/RX memory |
+| ESP32-C6 | 2 TX + 2 RX | Separate TX/RX memory |
+| ESP32-H2 | 2 TX + 2 RX | Separate TX/RX memory |
+| ESP32-P4 | 4 TX + 4 RX | Separate TX/RX memory |
+
+Symbols per block: 64 (ESP32, ESP32-S2) or 48 (all others). Use `RMT_SYMBOLS_PER_CHANNEL_BLOCK` for the compile-time value.
+
+## RMT data structure
+
+Each RMT symbol is a 32-bit value containing two pulses:
+
+```arduino
+typedef union {
+  struct {
+    uint32_t duration0 : 15;  // Duration of first pulse (RMT ticks)
+    uint32_t level0    : 1;   // Level of first pulse (0=LOW, 1=HIGH)
+    uint32_t duration1 : 15;  // Duration of second pulse (RMT ticks)
+    uint32_t level1    : 1;   // Level of second pulse (0=LOW, 1=HIGH)
+  };
+  uint32_t val;
+} rmt_data_t;
+```
+
+## Helper macros
+
+| Macro | Description |
+|---|---|
+| `RMT_SYMBOLS_OF(x)` | Number of `rmt_data_t` elements in array `x` |
+| `RMT_WAIT_FOR_EVER` | Infinite timeout for blocking operations |
+| `RMT_SYMBOLS_PER_CHANNEL_BLOCK` | Symbols available per memory block |
+
+## API reference
+
+### `rmtInit`
+
+Initializes an RMT channel on a GPIO pin.
+
+```arduino
+bool rmtInit(int pin, rmt_ch_dir_t channel_direction,
+             rmt_reserve_memsize_t memsize, uint32_t frequency_Hz);
+```
+
+<ParamField path="pin" type="int" required>
+  GPIO pin to use for RMT.
+</ParamField>
+
+<ParamField path="channel_direction" type="rmt_ch_dir_t" required>
+  `RMT_TX_MODE` for transmitting, `RMT_RX_MODE` for receiving.
+</ParamField>
+
+<ParamField path="memsize" type="rmt_reserve_memsize_t" required>
+  Number of memory blocks to reserve:
+  - `RMT_MEM_NUM_BLOCKS_1` – `RMT_MEM_NUM_BLOCKS_8` (ESP32 only supports up to 8)
+</ParamField>
+
+<ParamField path="frequency_Hz" type="uint32_t" required>
+  RMT tick frequency in Hz. Determines the time resolution of pulse durations. Must be between 312.5 kHz and 80 MHz. Example: `10000000` for a 100 ns tick.
+</ParamField>
+
+Returns `true` on success.
+
+---
+
+### `rmtDeinit`
+
+Releases all resources associated with an RMT channel.
+
+```arduino
+bool rmtDeinit(int pin);
+```
+
+---
+
+### `rmtSetEOT`
+
+Sets the pin state after a transmission ends.
+
+```arduino
+bool rmtSetEOT(int pin, uint8_t EOT_Level);
+```
+
+<ParamField path="EOT_Level" type="uint8_t" required>
+  `0` = pin goes LOW after transmission (default). Non-zero = pin goes HIGH.
+</ParamField>
+
+---
+
+### `rmtWrite`
+
+Transmits RMT symbols in **blocking** mode.
+
+```arduino
+bool rmtWrite(int pin, rmt_data_t *data, size_t num_rmt_symbols, uint32_t timeout_ms);
+```
+
+<ParamField path="pin" type="int" required>
+  TX-mode RMT pin.
+</ParamField>
+
+<ParamField path="data" type="rmt_data_t*" required>
+  Array of symbols to transmit.
+</ParamField>
+
+<ParamField path="num_rmt_symbols" type="size_t" required>
+  Number of symbols in `data`. Use `RMT_SYMBOLS_OF(data)` for arrays.
+</ParamField>
+
+<ParamField path="timeout_ms" type="uint32_t" required>
+  Maximum time to wait. Use `RMT_WAIT_FOR_EVER` for no timeout.
+</ParamField>
+
+Returns `true` on success, `false` on error or timeout.
+
+---
+
+### `rmtWriteAsync`
+
+Transmits RMT symbols in **non-blocking** mode. Returns immediately.
+
+```arduino
+bool rmtWriteAsync(int pin, rmt_data_t *data, size_t num_rmt_symbols);
+```
+
+Use `rmtTransmitCompleted()` to check when the transmission finishes.
+
+<Note>
+Calling `rmtWriteAsync()` while a transmission is in progress returns `false`. Wait for `rmtTransmitCompleted()` before issuing another write.
+</Note>
+
+---
+
+### `rmtWriteLooping`
+
+Transmits RMT symbols continuously in a loop until stopped.
+
+```arduino
+bool rmtWriteLooping(int pin, rmt_data_t *data, size_t num_rmt_symbols);
+```
+
+The data array must end with a zero symbol `{0, 0, 0, 0}`. Stop looping by calling `rmtWriteLooping(pin, NULL, 0)` or issuing a new `rmtWrite()`.
+
+---
+
+### `rmtWriteRepeated`
+
+Transmits RMT symbols a fixed number of times.
+
+```arduino
+bool rmtWriteRepeated(int pin, rmt_data_t *data, size_t num_rmt_symbols, uint32_t loop_count);
+```
+
+<ParamField path="loop_count" type="uint32_t" required>
+  Number of repetitions (must be ≥ 1). Hardware loop count support varies by SoC.
+</ParamField>
+
+---
+
+### `rmtTransmitCompleted`
+
+Returns `true` when the channel is idle and ready for a new transmission.
+
+```arduino
+bool rmtTransmitCompleted(int pin);
+```
+
+---
+
+### `rmtRead`
+
+Receives RMT symbols in **blocking** mode.
+
+```arduino
+bool rmtRead(int pin, rmt_data_t *data, size_t *num_rmt_symbols, uint32_t timeout_ms);
+```
+
+<ParamField path="data" type="rmt_data_t*" required>
+  Buffer to store received symbols.
+</ParamField>
+
+<ParamField path="num_rmt_symbols" type="size_t*" required>
+  On input: maximum symbols to read. On output: actual symbols received.
+</ParamField>
+
+<ParamField path="timeout_ms" type="uint32_t" required>
+  Maximum time to wait. Use `RMT_WAIT_FOR_EVER` for no timeout.
+</ParamField>
+
+---
+
+### `rmtReadAsync`
+
+Initiates a **non-blocking** receive. Returns immediately.
+
+```arduino
+bool rmtReadAsync(int pin, rmt_data_t *data, size_t *num_rmt_symbols);
+```
+
+Check `rmtReceiveCompleted()` to know when data is available.
+
+---
+
+### `rmtReceiveCompleted`
+
+Returns `true` when new received data is available in the buffer.
+
+```arduino
+bool rmtReceiveCompleted(int pin);
+```
+
+---
+
+### `rmtSetCarrier`
+
+Configures carrier modulation (TX) or demodulation (RX).
+
+```arduino
+bool rmtSetCarrier(int pin, bool carrier_en, bool carrier_level,
+                   uint32_t frequency_Hz, float duty_percent);
+```
+
+<ParamField path="carrier_en" type="bool" required>
+  Enable or disable carrier.
+</ParamField>
+
+<ParamField path="carrier_level" type="bool" required>
+  `true` = active high, `false` = active low.
+</ParamField>
+
+<ParamField path="frequency_Hz" type="uint32_t" required>
+  Carrier frequency in Hz (e.g. `38000` for 38 kHz IR).
+</ParamField>
+
+<ParamField path="duty_percent" type="float" required>
+  Duty cycle from 0.0 to 1.0 (e.g. `0.33` for 33%).
+</ParamField>
+
+---
+
+### `rmtSetRxMinThreshold`
+
+Filters RX pulses shorter than the threshold (noise rejection).
+
+```arduino
+bool rmtSetRxMinThreshold(int pin, uint8_t filter_pulse_ticks);
+```
+
+<ParamField path="filter_pulse_ticks" type="uint8_t" required>
+  Minimum pulse width in RMT ticks. Set to `0` to disable filtering.
+</ParamField>
+
+---
+
+### `rmtSetRxMaxThreshold`
+
+Sets the idle timeout that marks the end of a received packet.
+
+```arduino
+bool rmtSetRxMaxThreshold(int pin, uint16_t idle_thres_ticks);
+```
+
+<ParamField path="idle_thres_ticks" type="uint16_t" required>
+  Maximum idle time in RMT ticks before reception is considered complete.
+</ParamField>
+
+---
+
+## Example — WS2812 RGB LED
+
+```arduino
+#include <Arduino.h>
+
+#ifdef PIN_LED_RGB
+#define BUILTIN_RGBLED_PIN PIN_LED_RGB
+#else
+#define BUILTIN_RGBLED_PIN 21
+#endif
+
+#define NR_OF_LEDS     8 * 4
+#define NR_OF_ALL_BITS 24 * NR_OF_LEDS
+
+rmt_data_t led_data[NR_OF_ALL_BITS];
+
+void setup() {
+  Serial.begin(115200);
+  // 10 MHz = 100 ns per tick — matches WS2812 timing
+  if (!rmtInit(BUILTIN_RGBLED_PIN, RMT_TX_MODE, RMT_MEM_NUM_BLOCKS_1, 10000000)) {
+    Serial.println("RMT init failed");
+  }
+}
+
+int color[] = {0x55, 0x11, 0x77};  // G, R, B
+int led_index = 0;
+
+void loop() {
+  int i = 0;
+  for (int led = 0; led < NR_OF_LEDS; led++) {
+    for (int col = 0; col < 3; col++) {
+      for (int bit = 0; bit < 8; bit++) {
+        if ((color[col] & (1 << (7 - bit))) && (led == led_index)) {
+          // Bit '1': 800 ns HIGH, 450 ns LOW
+          led_data[i] = {8, 1, 4, 0};
+        } else {
+          // Bit '0': 400 ns HIGH, 850 ns LOW
+          led_data[i] = {4, 1, 8, 0};
+        }
+        i++;
+      }
+    }
+  }
+  if (++led_index >= NR_OF_LEDS) led_index = 0;
+
+  rmtWrite(BUILTIN_RGBLED_PIN, led_data, NR_OF_ALL_BITS, RMT_WAIT_FOR_EVER);
+  delay(100);
+}
+```

@@ -1,0 +1,325 @@
+---
+title: "ADC"
+description: "Read analog voltages on GPIO pins using the on-chip analog-to-digital converter."
+---
+
+The ADC (Analog-to-Digital Converter) converts an analog voltage on a GPIO pin into a digital value. This is essential for reading analog sensors such as temperature probes, potentiometers, and pressure sensors.
+
+<Note>
+The number of ADC channels and the pins they are attached to vary by SoC and board. Check your board's datasheet or pinout diagram before assigning ADC pins.
+</Note>
+
+The Arduino-ESP32 ADC driver provides two operating modes:
+
+- **OneShot** — a single conversion triggered on demand, compatible with the standard Arduino `analogRead()`.
+- **Continuous** — background conversions on multiple pins at a configurable sample rate, with a callback when results are ready.
+
+## Attenuation
+
+Input voltage is attenuated before reaching the ADC. Higher attenuation allows measuring higher voltages at the cost of resolution. The measurable range depends on the SoC.
+
+<Tabs>
+  <Tab title="ESP32">
+  | Attenuation | Measurable range |
+  |---|---|
+  | `ADC_0db` | 100 mV – 950 mV |
+  | `ADC_2_5db` | 100 mV – 1250 mV |
+  | `ADC_6db` | 150 mV – 1750 mV |
+  | `ADC_11db` | 150 mV – 3100 mV |
+  </Tab>
+  <Tab title="ESP32-S2">
+  | Attenuation | Measurable range |
+  |---|---|
+  | `ADC_0db` | 0 mV – 750 mV |
+  | `ADC_2_5db` | 0 mV – 1050 mV |
+  | `ADC_6db` | 0 mV – 1300 mV |
+  | `ADC_11db` | 0 mV – 2500 mV |
+  </Tab>
+  <Tab title="ESP32-S3">
+  | Attenuation | Measurable range |
+  |---|---|
+  | `ADC_0db` | 0 mV – 950 mV |
+  | `ADC_2_5db` | 0 mV – 1250 mV |
+  | `ADC_6db` | 0 mV – 1750 mV |
+  | `ADC_11db` | 0 mV – 3100 mV |
+  </Tab>
+  <Tab title="ESP32-C3">
+  | Attenuation | Measurable range |
+  |---|---|
+  | `ADC_0db` | 0 mV – 750 mV |
+  | `ADC_2_5db` | 0 mV – 1050 mV |
+  | `ADC_6db` | 0 mV – 1300 mV |
+  | `ADC_11db` | 0 mV – 2500 mV |
+  </Tab>
+</Tabs>
+
+## OneShot API
+
+### `analogRead`
+
+Returns the raw ADC value for a pin (uncalibrated).
+
+```arduino
+uint16_t analogRead(uint8_t pin);
+```
+
+<ParamField path="pin" type="uint8_t" required>
+  GPIO pin connected to an ADC channel.
+</ParamField>
+
+Returns a raw integer. Default resolution is 12 bits (0–4095).
+
+---
+
+### `analogReadMilliVolts`
+
+Returns a calibrated voltage reading in millivolts.
+
+```arduino
+uint32_t analogReadMilliVolts(uint8_t pin);
+```
+
+<ParamField path="pin" type="uint8_t" required>
+  GPIO pin connected to an ADC channel.
+</ParamField>
+
+---
+
+### `analogReadResolution`
+
+Sets the bit resolution of `analogRead()` return values. Default is 12 bits for all chips.
+
+```arduino
+void analogReadResolution(uint8_t bits);
+```
+
+<ParamField path="bits" type="uint8_t" required>
+  Resolution in bits. Range: 1–16. On ESP32, values 9–12 set the hardware resolution directly; other values are shifted to match.
+</ParamField>
+
+---
+
+### `analogSetAttenuation`
+
+Sets the attenuation for all ADC channels.
+
+```arduino
+void analogSetAttenuation(adc_attenuation_t attenuation);
+```
+
+<ParamField path="attenuation" type="adc_attenuation_t" required>
+  One of `ADC_0db`, `ADC_2_5db`, `ADC_6db`, or `ADC_11db`. Default is `ADC_11db`.
+</ParamField>
+
+---
+
+### `analogSetPinAttenuation`
+
+Sets the attenuation for a specific pin only.
+
+```arduino
+void analogSetPinAttenuation(uint8_t pin, adc_attenuation_t attenuation);
+```
+
+<ParamField path="pin" type="uint8_t" required>
+  GPIO pin to configure.
+</ParamField>
+
+<ParamField path="attenuation" type="adc_attenuation_t" required>
+  Attenuation level.
+</ParamField>
+
+---
+
+### `analogSetWidth` (ESP32 only)
+
+Sets the hardware ADC sample resolution. Range: 9–12 bits. Default: 12.
+
+```arduino
+void analogSetWidth(uint8_t bits);
+```
+
+<Note>
+This function is only available on the original ESP32. On other SoCs, use `analogReadResolution()` instead.
+</Note>
+
+---
+
+## Continuous mode API
+
+### `analogContinuous`
+
+Configures the ADC continuous peripheral on the selected pins.
+
+```arduino
+bool analogContinuous(const uint8_t pins[], size_t pins_count,
+                      uint32_t conversions_per_pin,
+                      uint32_t sampling_freq_hz,
+                      void (*userFunc)(void));
+```
+
+<ParamField path="pins[]" type="const uint8_t[]" required>
+  Array of GPIO pins to sample.
+</ParamField>
+
+<ParamField path="pins_count" type="size_t" required>
+  Number of pins in the array.
+</ParamField>
+
+<ParamField path="conversions_per_pin" type="uint32_t" required>
+  Number of conversions per pin per ADC cycle. Results are averaged.
+</ParamField>
+
+<ParamField path="sampling_freq_hz" type="uint32_t" required>
+  ADC sampling frequency in Hz.
+</ParamField>
+
+<ParamField path="userFunc" type="void (*)(void)" required>
+  Callback invoked when a cycle of conversions completes. Pass `NULL` to disable.
+</ParamField>
+
+Returns `true` if configuration succeeded.
+
+---
+
+### `analogContinuousRead`
+
+Reads the latest conversion results into a buffer.
+
+```arduino
+bool analogContinuousRead(adc_continuous_result_t **buffer, uint32_t timeout_ms);
+```
+
+<ParamField path="buffer" type="adc_continuous_result_t**" required>
+  Pointer filled with the result array. Each element is an `adc_continuous_result_t`:
+
+  ```arduino
+  typedef struct {
+      uint8_t pin;           // GPIO pin
+      uint8_t channel;       // ADC channel number
+      int avg_read_raw;      // Average raw ADC value
+      int avg_read_mvolts;   // Average voltage in mV
+  } adc_continuous_result_t;
+  ```
+</ParamField>
+
+<ParamField path="timeout_ms" type="uint32_t" required>
+  Maximum time to wait for data in milliseconds.
+</ParamField>
+
+Returns `true` if data is available; `false` sets `buffer` to `NULL`.
+
+---
+
+### `analogContinuousStart`
+
+Starts continuous ADC conversions.
+
+```arduino
+bool analogContinuousStart();
+```
+
+---
+
+### `analogContinuousStop`
+
+Stops continuous ADC conversions.
+
+```arduino
+bool analogContinuousStop();
+```
+
+---
+
+### `analogContinuousDeinit`
+
+Deinitializes the continuous ADC peripheral and releases resources.
+
+```arduino
+bool analogContinuousDeinit();
+```
+
+---
+
+### `analogContinuousSetAtten`
+
+Sets the attenuation for continuous mode. Default is `ADC_11db`.
+
+```arduino
+void analogContinuousSetAtten(adc_attenuation_t attenuation);
+```
+
+---
+
+### `analogContinuousSetWidth`
+
+Sets the hardware resolution for continuous mode. Default is 12 bits. Only has effect on ESP32 (9–12 bit range).
+
+```arduino
+void analogContinuousSetWidth(uint8_t bits);
+```
+
+---
+
+## Examples
+
+<Tabs>
+  <Tab title="OneShot">
+```arduino
+#include <Arduino.h>
+
+void setup() {
+  Serial.begin(115200);
+  analogReadResolution(12);  // 0–4095
+}
+
+void loop() {
+  int analogValue = analogRead(2);
+  int analogVolts = analogReadMilliVolts(2);
+
+  Serial.printf("ADC raw = %d\n", analogValue);
+  Serial.printf("ADC mV  = %d\n", analogVolts);
+
+  delay(100);
+}
+```
+  </Tab>
+  <Tab title="Continuous">
+```arduino
+#include <Arduino.h>
+
+const uint8_t adc_pins[] = {2, 4};
+const uint8_t adc_pin_count = 2;
+adc_continuous_result_t *result = NULL;
+bool conversion_done = false;
+
+void ARDUINO_ISR_ATTR adcComplete() {
+  conversion_done = true;
+}
+
+void setup() {
+  Serial.begin(115200);
+  analogContinuous(adc_pins, adc_pin_count, 4, 20000, &adcComplete);
+  analogContinuousStart();
+}
+
+void loop() {
+  if (conversion_done) {
+    conversion_done = false;
+    if (analogContinuousRead(&result, 0)) {
+      for (int i = 0; i < adc_pin_count; i++) {
+        Serial.printf("Pin %d: raw=%d, mV=%d\n",
+                      result[i].pin,
+                      result[i].avg_read_raw,
+                      result[i].avg_read_mvolts);
+      }
+    }
+  }
+}
+```
+  </Tab>
+</Tabs>
+
+<Warning>
+Do not use ADC2 pins while Wi-Fi is active on the original ESP32 — the Wi-Fi driver also uses ADC2. Use ADC1 pins (GPIO 32–39) for reliable readings when Wi-Fi is enabled.
+</Warning>

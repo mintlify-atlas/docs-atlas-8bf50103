@@ -1,0 +1,248 @@
+---
+title: "Tutorial: OTA update"
+description: "Upload new firmware to your ESP32 over Wi-Fi using the ArduinoOTA library. No USB cable required after the initial flash."
+---
+
+## Introduction
+
+Over-the-Air (OTA) updates let you upload a new sketch to your ESP32 over your local Wi-Fi network, without physically connecting a USB cable. This is essential for boards that are mounted in enclosures or hard-to-reach locations.
+
+This tutorial walks through the `BasicOTA` example from the `ArduinoOTA` library. After the initial wired flash, every subsequent upload can be done wirelessly from the Arduino IDE.
+
+By the end of this tutorial you will understand:
+
+- How OTA updates work on the ESP32 (flash partitioning)
+- How to configure and start the ArduinoOTA service
+- How to handle OTA lifecycle events (start, progress, end, error)
+- How to send a new sketch wirelessly from the Arduino IDE
+
+## What you need
+
+- An ESP32 development board
+- A USB cable (for the initial flash only)
+- A 2.4 GHz WPA2 Wi-Fi network
+- Your development computer on the same network
+- Arduino IDE with the ESP32 board package installed
+
+<Note>
+OTA updates require the flash partition table to include at least two OTA application partitions (`ota_0` and `ota_1`). The default partition scheme for most ESP32 boards already includes these. If your sketch is too large to fit in half the flash, select a partition scheme with larger OTA partitions via **Tools → Partition Scheme** in the Arduino IDE.
+</Note>
+
+## How OTA works
+
+The ESP32 bootloader maintains an OTA data partition that records which application partition is active. When an OTA upload begins:
+
+1. The new firmware is written to the inactive partition.
+2. On completion the OTA data partition is updated to point to the new partition.
+3. The ESP32 reboots and the bootloader starts the new firmware.
+
+If the new firmware fails to boot, the bootloader can fall back to the previous partition. This makes OTA updates safer than overwriting a single partition in place.
+
+## The sketch
+
+```arduino basic-ota.ino
+#include <Arduino.h>
+#include <WiFi.h>
+#include <ESPmDNS.h>
+#include <NetworkUdp.h>
+#include <ArduinoOTA.h>
+
+const char *ssid     = "YOUR_SSID";
+const char *password = "YOUR_PASSWORD";
+uint32_t last_ota_time = 0;
+
+void setup() {
+  Serial.begin(115200);
+  Serial.println("Booting");
+
+  // Connect to the Wi-Fi network in station mode.
+  WiFi.mode(WIFI_STA);
+  WiFi.begin(ssid, password);
+
+  // Wait for a connection. Reboot automatically if it fails after 5 seconds.
+  while (WiFi.waitForConnectResult() != WL_CONNECTED) {
+    Serial.println("Connection Failed! Rebooting...");
+    delay(5000);
+    ESP.restart();
+  }
+
+  // --- Optional OTA configuration ---
+  // Uncomment to change the UDP port (default: 3232).
+  // ArduinoOTA.setPort(3232);
+
+  // Uncomment to set a friendly hostname (default: esp3232-[MAC]).
+  // The IDE will show this name in Tools → Port instead of an IP address.
+  // ArduinoOTA.setHostname("myesp32");
+
+  // Uncomment to require a password before accepting an OTA upload.
+  // The password is hashed internally using PBKDF2-HMAC-SHA256.
+  // ArduinoOTA.setPassword("admin");
+
+  // --- OTA event handlers ---
+
+  // Called when the IDE initiates an upload.
+  ArduinoOTA.onStart([]() {
+    String type;
+    if (ArduinoOTA.getCommand() == U_FLASH) {
+      type = "sketch";
+    } else {  // U_SPIFFS
+      type = "filesystem";
+    }
+    // If updating the filesystem, unmount it here before the update begins.
+    Serial.println("Start updating " + type);
+  });
+
+  // Called when the upload finishes successfully.
+  ArduinoOTA.onEnd([]() {
+    Serial.println("\nEnd");
+  });
+
+  // Called periodically during the upload with bytes transferred so far.
+  // Throttled here to print at most once every 500 ms to avoid flooding Serial.
+  ArduinoOTA.onProgress([](unsigned int progress, unsigned int total) {
+    if (millis() - last_ota_time > 500) {
+      Serial.printf("Progress: %u%%\n", (progress / (total / 100)));
+      last_ota_time = millis();
+    }
+  });
+
+  // Called if the upload fails at any stage.
+  ArduinoOTA.onError([](ota_error_t error) {
+    Serial.printf("Error[%u]: ", error);
+    if (error == OTA_AUTH_ERROR)    { Serial.println("Auth Failed"); }
+    else if (error == OTA_BEGIN_ERROR)   { Serial.println("Begin Failed"); }
+    else if (error == OTA_CONNECT_ERROR) { Serial.println("Connect Failed"); }
+    else if (error == OTA_RECEIVE_ERROR) { Serial.println("Receive Failed"); }
+    else if (error == OTA_END_ERROR)     { Serial.println("End Failed"); }
+  });
+
+  // Start the OTA service. Must be called after all configuration is done.
+  ArduinoOTA.begin();
+
+  Serial.println("Ready");
+  Serial.print("IP address: ");
+  Serial.println(WiFi.localIP());
+}
+
+void loop() {
+  // Give the OTA service CPU time to check for incoming connections.
+  // This must be called on every iteration of loop().
+  ArduinoOTA.handle();
+}
+```
+
+### Code breakdown
+
+**`WiFi.mode(WIFI_STA)` and `WiFi.begin(ssid, password)`**  
+Put the ESP32 in station mode and connect to your access point. `waitForConnectResult()` blocks until the connection succeeds or times out, then the sketch reboots if it failed.
+
+**`ArduinoOTA.setHostname("myesp32")`** *(optional)*  
+Sets the mDNS hostname. When this is configured the Arduino IDE shows `myesp32.local` in **Tools → Port** instead of a raw IP address, which is much easier to work with.
+
+**`ArduinoOTA.setPassword("admin")`** *(optional)*  
+Enables password authentication for OTA uploads. The IDE prompts for the password when you select the network port. The password is hashed with PBKDF2-HMAC-SHA256 before transmission; it is not sent in plain text.
+
+**`ArduinoOTA.onStart(...)`, `.onEnd(...)`, `.onProgress(...)`, `.onError(...)`**  
+Callback lambdas for the four OTA lifecycle events. The `onProgress` callback receives `progress` (bytes uploaded so far) and `total` (total sketch size in bytes), making it straightforward to compute and display a percentage.
+
+**`ArduinoOTA.begin()`**  
+Starts the UDP listener and registers the mDNS service so the Arduino IDE can discover the board on the network.
+
+**`ArduinoOTA.handle()`**  
+Must be called on every `loop()` iteration. It processes incoming OTA packets. If you block `loop()` for too long (for example, with a `delay(10000)`), the OTA service may not be responsive.
+
+<Warning>
+Running OTA without a password means anyone on the same Wi-Fi network can overwrite your firmware. Always set a password with `ArduinoOTA.setPassword()` on devices deployed in shared or public environments.
+</Warning>
+
+## Steps
+
+<Steps>
+  <Step title="Update the credentials">
+    Replace `"YOUR_SSID"` and `"YOUR_PASSWORD"` with your network details.
+  </Step>
+
+  <Step title="Flash the sketch over USB">
+    Select your board and the USB serial port in the Arduino IDE (**Tools → Port**). Click **Upload**. This is the last time you need the USB cable for uploading firmware.
+  </Step>
+
+  <Step title="Open the Serial Monitor">
+    Set the baud rate to **115200** and confirm you see output similar to:
+
+    ```
+    Booting
+    Ready
+    IP address: 192.168.1.42
+    ```
+  </Step>
+
+  <Step title="Select the network port">
+    Go to **Tools → Port**. After a few seconds a new entry will appear under the "Network ports" section — either the IP address or the mDNS hostname if you set one. Select it.
+
+    <Note>
+    If the network port does not appear, ensure your computer and the ESP32 are on the same subnet and that your firewall allows UDP traffic on port 3232.
+    </Note>
+  </Step>
+
+  <Step title="Upload a new sketch wirelessly">
+    Modify the sketch (for example, change a `Serial.println` message) and click **Upload**. The IDE will upload the new firmware over Wi-Fi. Watch the Serial Monitor for progress output:
+
+    ```
+    Start updating sketch
+    Progress: 10%
+    Progress: 20%
+    ...
+    Progress: 100%
+
+    End
+    ```
+
+    The ESP32 reboots automatically and runs the new firmware.
+  </Step>
+
+  <Step title="Verify the update">
+    After the reboot, check the Serial Monitor for the output from your updated sketch. The board should reconnect to Wi-Fi and print the new message.
+  </Step>
+</Steps>
+
+## Expected Serial Monitor output
+
+**Initial boot (via USB)**
+
+```
+Booting
+Ready
+IP address: 192.168.1.42
+```
+
+**During an OTA upload**
+
+```
+Start updating sketch
+Progress: 12%
+Progress: 25%
+Progress: 50%
+Progress: 75%
+Progress: 100%
+
+End
+```
+
+**After OTA reboot**
+
+```
+Booting
+Ready
+IP address: 192.168.1.42
+```
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="Wi-Fi connection" href="/tutorials/wifi-connection" icon="wifi">
+    Learn the Wi-Fi fundamentals this tutorial builds on.
+  </Card>
+  <Card title="BLE scanner" href="/tutorials/ble-scanner" icon="bluetooth">
+    Use the BLE radio to discover nearby Bluetooth Low Energy devices.
+  </Card>
+</CardGroup>

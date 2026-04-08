@@ -1,0 +1,185 @@
+---
+title: "FAQ"
+description: "Answers to frequently asked questions about Arduino ESP32 configuration, compatibility, and hardware features."
+---
+
+<AccordionGroup>
+  <Accordion title="How do I modify an sdkconfig option?">
+    Arduino ESP32 is based on ESP-IDF, which uses Kconfig options (also called sdkconfig options) to configure compile-time behavior. However, the `menuconfig` tool that ESP-IDF normally provides for editing these options is **not available** in Arduino IDE.
+
+    <Warning>
+      Modifying `sdkconfig` or `sdkconfig.h` files found in the arduino-esp32 project tree **does not** change any compile-time options. The ESP-IDF libraries are included as pre-built binaries, so those files have no effect.
+    </Warning>
+
+    To use the Arduino ESP32 core with a modified sdkconfig option, you have two options:
+
+    1. **Arduino as an ESP-IDF component** — compile your project inside ESP-IDF and use `menuconfig` as normal. See the [Arduino as an ESP-IDF component](/esp-idf-component) guide for setup instructions.
+    2. **Library Builder** — rebuild the Arduino static libraries from source with your custom sdkconfig. See the Library Builder documentation for details.
+  </Accordion>
+
+  <Accordion title="How do I compile the Arduino libraries with a different debug level?">
+    The debug log level for the pre-built ESP-IDF libraries is set in the Library Builder configuration file at:
+
+    ```
+    esp32-arduino-lib-builder/configs/defconfig.common
+    ```
+
+    Line 44 of that file controls the default log level. Edit it to set the level you want:
+
+    ```bash
+    CONFIG_LOG_DEFAULT_LEVEL_NONE=y    # No output
+    CONFIG_LOG_DEFAULT_LEVEL_ERROR=y   # Errors (default)
+    CONFIG_LOG_DEFAULT_LEVEL_WARN=y    # Warnings
+    CONFIG_LOG_DEFAULT_LEVEL_INFO=y    # Info
+    CONFIG_LOG_DEFAULT_LEVEL_DEBUG=y   # Debug
+    CONFIG_LOG_DEFAULT_LEVEL_VERBOSE=y # Verbose
+    ```
+
+    Then rebuild the libraries. See the [Debugging guide](/guides/debugging) for the full step-by-step process.
+
+    <Note>
+      The **Core Debug Level** option in the Arduino IDE Tools menu controls the verbosity of the `log_e`, `log_w`, `log_i`, `log_d`, and `log_v` macros in your sketch and in the Arduino core wrappers. Rebuilding the libraries is only necessary if you need ESP-IDF-level (`ESP_LOGx`) output from the underlying drivers.
+    </Note>
+  </Accordion>
+
+  <Accordion title="Is Arduino ESP32 compatible with ESP8266 code?">
+    Not directly. The ESP32 and ESP8266 use different hardware architectures, different SDK layers, and different Arduino core implementations. Code written for ESP8266 Arduino will not compile unchanged on ESP32.
+
+    Common incompatibilities include:
+
+    - ESP8266-specific headers such as `<ESP8266WiFi.h>` — replace with `<WiFi.h>`.
+    - ESP8266-specific classes and methods (for example, `ESP.getChipId()` returns a different type on ESP32).
+    - Different GPIO numbering and pin capabilities.
+    - `PROGMEM` and flash string handling differences.
+
+    For most projects, the migration effort is modest: replace the Wi-Fi and network library includes and review any GPIO or hardware-specific code.
+  </Accordion>
+
+  <Accordion title="How do I enable PSRAM?">
+    PSRAM (Pseudo-static RAM) is additional external RAM available on some ESP32 modules and SoCs.
+
+    **Enable PSRAM in Arduino IDE:**
+
+    Go to **Tools → PSRAM** and select the appropriate mode for your hardware:
+
+    - **Disabled** — no PSRAM.
+    - **QSPI PSRAM** — Quad SPI PSRAM (for example, ESP32-S3 WROOM-1 modules with an `R2` or `R8` suffix in standard QSPI mode).
+    - **OPI PSRAM** — Octal SPI PSRAM (for example, ESP32-S3 WROOM-1 `N4R8` and all WROOM-2 modules).
+
+    <Warning>
+      Selecting the wrong PSRAM mode for your module will cause the device to crash at boot. Check your module's part number to determine the correct setting. See [ESP32-S3 reboots immediately](/troubleshooting#esp32-s3-reboots-immediately-with-a-bare-minimum-sketch) in the troubleshooting guide for a full module code table.
+    </Warning>
+
+    **Use PSRAM in your sketch:**
+
+    Once PSRAM is enabled in the Tools menu, you can allocate memory in PSRAM using the `ps_malloc` family of functions:
+
+    ```arduino
+    void *buf = ps_malloc(1024 * 1024); // allocate 1 MB in PSRAM
+    if (buf == NULL) {
+      Serial.println("PSRAM allocation failed");
+    }
+    ```
+
+    You can check available PSRAM at runtime:
+
+    ```arduino
+    Serial.printf("Total PSRAM: %u bytes\n", ESP.getPsramSize());
+    Serial.printf("Free PSRAM:  %u bytes\n", ESP.getFreePsram());
+    ```
+  </Accordion>
+
+  <Accordion title="How do I configure flash size?">
+    The flash size must match the physical flash chip soldered on your board or module.
+
+    **Set flash size in Arduino IDE:**
+
+    Go to **Tools → Flash Size** and select the correct size. Common options are:
+
+    | Setting | Flash size |
+    |---------|-----------|
+    | 2 MB (16 Mb) | 2 MB |
+    | 4 MB (32 Mb) | 4 MB |
+    | 8 MB (64 Mb) | 8 MB |
+    | 16 MB (128 Mb) | 16 MB |
+
+    <Warning>
+      Choosing the wrong flash size will cause problems when selecting a partition scheme, and may result in the device crashing at boot.
+    </Warning>
+
+    For SoCs with embedded flash (such as some ESP32-S3 variants), the flash size is determined by the module part number. For example, **ESP32-S3FH4R2** has 4 MB of embedded flash and 2 MB of embedded PSRAM. Check the [Espressif Product Selector](https://products.espressif.com/) or your module's datasheet to find the exact configuration.
+  </Accordion>
+
+  <Accordion title="How do I choose a partition table?">
+    The partition table divides flash memory into regions for the bootloader, application, storage, and OTA updates. You must choose a partition scheme that is compatible with your selected flash size.
+
+    **Set the partition scheme in Arduino IDE:**
+
+    Go to **Tools → Partition Scheme** and choose from the available options. The list of schemes changes depending on the flash size you have selected.
+
+    Common schemes include:
+
+    | Scheme | Description |
+    |--------|-------------|
+    | **Default 4MB with spiffs** | Single app partition + SPIFFS storage. Suitable for most sketches on 4 MB flash. |
+    | **Minimal** | Maximum space for the app; no OTA, minimal storage. |
+    | **No OTA (2MB APP/2MB SPIFFS)** | Large app + large SPIFFS, no OTA support. |
+    | **Huge APP (3MB No OTA/1MB SPIFFS)** | Very large app partition for complex sketches. |
+    | **Minimal SPIFFS (1.9MB APP with OTA/190KB SPIFFS)** | OTA-capable with a small storage area. |
+    | **Default (2x6.5MB app with OTA and FAT)** | Available on 16 MB flash; large OTA-capable partitions. |
+
+    <Warning>
+      Selecting a partition scheme that does not fit your flash size will cause the device to crash at boot. Always match the scheme to your flash size.
+    </Warning>
+
+    If none of the built-in schemes fits your needs, you can supply a custom partition CSV file. Place the CSV in your sketch folder and it will be used automatically by the build system.
+  </Accordion>
+
+  <Accordion title="How do I write code that works with both v2.x and v3.x of the core?">
+    Use conditional compilation to branch on the major version:
+
+    ```cpp
+    #ifdef ESP_ARDUINO_VERSION_MAJOR
+    #if ESP_ARDUINO_VERSION >= ESP_ARDUINO_VERSION_VAL(3, 0, 0)
+      // Code for version 3.x
+    #else
+      // Code for version 2.x
+    #endif
+    #else
+      // Code for version 1.x
+    #endif
+    ```
+
+    To print the version at runtime for diagnostics:
+
+    ```cpp
+    Serial.printf("ESP32 Arduino core version: %s\n", ESP_ARDUINO_VERSION_STR);
+    ```
+
+    Espressif also runs an External Library Test CI job that checks external libraries against the latest core. See the [External Libraries Test](https://github.com/espressif/arduino-esp32/blob/gh-pages/LIBRARIES_TEST.md) page for details on how to include your library in that test job.
+  </Accordion>
+
+  <Accordion title="How do I set the CPU frequency?">
+    Go to **Tools → CPU Frequency** and select from the available options for your SoC. Reducing the CPU frequency lowers power consumption and can be useful in battery-powered applications.
+
+    <Warning>
+      The CPU frequency must be compatible with the high-frequency crystal on your board and with radio usage. Using an incompatible frequency when Wi-Fi or Bluetooth is active may cause instability. If you are unsure, leave the default setting.
+    </Warning>
+  </Accordion>
+
+  <Accordion title="What are the flash mode options and which should I use?">
+    The flash mode controls how the SPI bus communicates with the flash chip:
+
+    | Mode | SPI lines for read | SPI lines for write |
+    |------|--------------------|---------------------|
+    | **QIO** (Quad I/O Fast Read) | 4 | 4 |
+    | **DIO** (Dual I/O Fast Read) | 2 | 2 |
+    | **QOUT** (Quad Output Fast Read) | 4 | — |
+    | **DOUT** (Dual Output Fast Read) | 2 | — |
+    | **OPI** (Octal I/O) | 8 | 8 |
+
+    If you do not know the flash mode supported by your board, start with **QIO at 80 MHz**. If you experience instability, fall back to **DIO**.
+
+    OPI mode is only available on certain SoCs and modules that have an octal flash chip, such as the ESP32-S3 WROOM-2.
+  </Accordion>
+</AccordionGroup>

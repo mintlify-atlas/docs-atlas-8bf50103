@@ -1,0 +1,127 @@
+{
+  "projectType": "sdk-library",
+  "projectName": "Arduino ESP32",
+  "projectDescription": "Arduino core for the ESP32 family of SoCs, providing Arduino-compatible APIs on top of Espressif's ESP-IDF framework for Wi-Fi, Bluetooth, and hardware peripherals.",
+  "theme": "aspen",
+  "primaryColor": "#94cb04",
+  "lightColor": "#545454",
+  "darkColor": null,
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "installing",
+              "esp-idf-component"
+            ]
+          },
+          {
+            "group": "Peripherals",
+            "pages": [
+              "api/gpio",
+              "api/serial",
+              "api/spi",
+              "api/i2c",
+              "api/i2s",
+              "api/adc",
+              "api/dac",
+              "api/ledc",
+              "api/rmt",
+              "api/touch",
+              "api/timers"
+            ]
+          },
+          {
+            "group": "Connectivity",
+            "pages": [
+              "api/wifi",
+              "api/ble",
+              "api/bluetooth",
+              "api/espnow",
+              "api/ethernet",
+              "api/usb"
+            ]
+          },
+          {
+            "group": "Storage & OTA",
+            "pages": [
+              "api/preferences",
+              "api/filesystems",
+              "api/ota"
+            ]
+          },
+          {
+            "group": "IoT Protocols",
+            "pages": [
+              "api/matter",
+              "api/zigbee",
+              "api/openthread"
+            ]
+          },
+          {
+            "group": "Guides & Troubleshooting",
+            "pages": [
+              "guides/debugging",
+              "guides/migration",
+              "troubleshooting",
+              "faq"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "Tutorials",
+        "groups": [
+          {
+            "group": "Tutorials",
+            "pages": [
+              "tutorials/blink",
+              "tutorials/gpio-input",
+              "tutorials/wifi-connection",
+              "tutorials/ble-scanner",
+              "tutorials/ota-update"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "Arduino-compatible API for ESP32, ESP32-S2, ESP32-S3, ESP32-C3, ESP32-C6, ESP32-H2, ESP32-P4",
+    "Wi-Fi (STA/AP/WPA2/WPA3) and Bluetooth Classic/BLE support",
+    "Rich peripheral library: GPIO, SPI, I2C, I2S, ADC, DAC, LEDC, RMT, Touch, Timers",
+    "IoT protocol support: Matter, Zigbee, OpenThread, ESP-NOW",
+    "OTA (Over-the-Air) firmware updates",
+    "File system support: LittleFS, SPIFFS, SD, FFat",
+    "Persistent storage via Preferences (NVS)",
+    "USB CDC and MSC device support",
+    "Use as standalone Arduino core or as ESP-IDF component",
+    "Supports PSRAM and deep sleep power management"
+  ],
+  "publicApiSurface": [
+    "WiFi (WiFiClass) — connect, scan, AP mode, events",
+    "BLE (BLEDevice, BLEServer, BLEClient, BLEScan)",
+    "BluetoothSerial — Classic BT Serial communication",
+    "ESP_NOW (ESPNow class) — peer-to-peer wireless protocol",
+    "HardwareSerial — UART interface (Serial, Serial1, Serial2)",
+    "Wire (TwoWire) — I2C master/slave",
+    "SPI (SPIClass) — SPI bus master",
+    "ESP_I2S — I2S audio interface",
+    "LEDC (ledcAttach, ledcWrite, ledcSetup) — PWM control",
+    "GPIO (pinMode, digitalWrite, digitalRead, attachInterrupt)",
+    "ADC (analogRead, analogReadMilliVolts)",
+    "DAC (dacWrite)",
+    "Preferences — NVS key-value storage",
+    "Update — OTA firmware update",
+    "LittleFS / SPIFFS / SD / FFat — file system classes",
+    "USB (USBCDC, USBMSC) — USB device classes",
+    "Ticker — software timer callbacks",
+    "ESP (ESP class) — chip info, heap, sleep control",
+    "Matter (Arduino Matter API) — smart home protocol",
+    "Zigbee (ZigbeeCore) — mesh networking protocol"
+  ]
+}

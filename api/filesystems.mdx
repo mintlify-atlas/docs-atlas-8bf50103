@@ -1,0 +1,347 @@
+---
+title: "File systems"
+description: "Use LittleFS, SPIFFS, SD, or FFat to read and write files on the ESP32."
+---
+
+The ESP32 supports several file systems for storing files in internal flash or on an external SD card. All of them expose a common `FS` and `File` API, so code written against one file system is easy to adapt to another.
+
+<CardGroup cols={2}>
+  <Card title="LittleFS" icon="shield-check">
+    Recommended for internal flash. Power-safe, wear-leveling, supports directories.
+  </Card>
+  <Card title="SPIFFS" icon="triangle-alert">
+    Legacy internal flash file system. No directory support. Prefer LittleFS for new projects.
+  </Card>
+  <Card title="SD / SD_MMC" icon="hard-drive">
+    External SD cards over SPI (`SD`) or the SDMMC peripheral (`SD_MMC`).
+  </Card>
+  <Card title="FFat" icon="database">
+    FAT file system on internal flash. Useful when FAT compatibility is required.
+  </Card>
+</CardGroup>
+
+## Choosing a file system
+
+| Requirement | Recommended |
+| --- | --- |
+| New project on internal flash | LittleFS |
+| Migrating from SPIFFS | LittleFS (use `CONFIG_LITTLEFS_SPIFFS_COMPAT` for path compatibility) |
+| FAT compatibility needed | FFat |
+| External removable storage | SD or SD_MMC |
+| Legacy project, no directory access needed | SPIFFS |
+
+---
+
+## LittleFS
+
+LittleFS is the recommended file system for internal flash. It is power-safe (survives unexpected resets mid-write) and implements wear leveling and directory support.
+
+```arduino
+#include "FS.h"
+#include <LittleFS.h>
+```
+
+### Mounting
+
+```arduino
+bool begin(
+  bool formatOnFail = false,
+  const char* basePath = "/littlefs",
+  uint8_t maxOpenFiles = 10,
+  const char* partitionLabel = "spiffs"
+)
+```
+
+<ParamField path="formatOnFail" type="bool">
+  If `true`, the partition is formatted automatically when mounting fails. Defaults to `false`.
+</ParamField>
+
+<ParamField path="basePath" type="const char*">
+  VFS mount point. Defaults to `"/littlefs"`.
+</ParamField>
+
+<ParamField path="maxOpenFiles" type="uint8_t">
+  Maximum number of simultaneously open file handles. Defaults to `10`.
+</ParamField>
+
+<ParamField path="partitionLabel" type="const char*">
+  Partition label in the partition table. Defaults to `"spiffs"`.
+</ParamField>
+
+```arduino
+if (!LittleFS.begin(true)) {
+  Serial.println("LittleFS mount failed");
+  return;
+}
+```
+
+Additional methods:
+
+```arduino
+bool format()          // erase and reformat the partition
+size_t totalBytes()    // total partition capacity in bytes
+size_t usedBytes()     // bytes currently in use
+void end()             // unmount the file system
+```
+
+---
+
+## SPIFFS
+
+<Warning>
+  SPIFFS is deprecated. It does not support directories, has no wear leveling, and is slower than LittleFS. Use LittleFS for new projects.
+</Warning>
+
+```arduino
+#include "FS.h"
+#include <SPIFFS.h>
+```
+
+### Mounting
+
+```arduino
+bool begin(
+  bool formatOnFail = false,
+  const char* basePath = "/spiffs",
+  uint8_t maxOpenFiles = 10,
+  const char* partitionLabel = NULL
+)
+```
+
+The API mirrors LittleFS. The default mount point is `"/spiffs"` and the partition label defaults to `NULL` (uses the first SPIFFS partition found).
+
+---
+
+## FFat
+
+FFat stores a FAT file system in internal flash. It uses the wear-leveling layer from ESP-IDF.
+
+```arduino
+#include "FS.h"
+#include <FFat.h>
+```
+
+### Mounting
+
+```arduino
+bool begin(
+  bool formatOnFail = false,
+  const char* basePath = "/ffat",
+  uint8_t maxOpenFiles = 10,
+  const char* partitionLabel = "ffat"
+)
+```
+
+Additional methods:
+
+```arduino
+bool format(bool full_wipe = FFAT_WIPE_QUICK, char* partitionLabel = "ffat")
+size_t totalBytes()
+size_t usedBytes()
+size_t freeBytes()
+void end()
+```
+
+---
+
+## SD (SPI)
+
+The `SD` library drives an SD card over the SPI bus.
+
+```arduino
+#include "FS.h"
+#include "SD.h"
+```
+
+### Mounting
+
+```arduino
+bool begin(
+  uint8_t ssPin = SS,
+  SPIClass& spi = SPI,
+  uint32_t frequency = 4000000,
+  const char* mountpoint = "/sd",
+  uint8_t max_files = 5,
+  bool format_if_empty = false
+)
+```
+
+<ParamField path="ssPin" type="uint8_t">
+  SPI chip-select pin. Defaults to the board's `SS` pin.
+</ParamField>
+
+<ParamField path="spi" type="SPIClass&">
+  SPI bus instance. Defaults to the global `SPI` object.
+</ParamField>
+
+<ParamField path="frequency" type="uint32_t">
+  SPI clock frequency in Hz. Defaults to 4 MHz.
+</ParamField>
+
+<ParamField path="mountpoint" type="const char*">
+  VFS mount point. Defaults to `"/sd"`.
+</ParamField>
+
+<ParamField path="max_files" type="uint8_t">
+  Maximum simultaneously open file handles. Defaults to `5`.
+</ParamField>
+
+<ParamField path="format_if_empty" type="bool">
+  Format the card if no partition table is found. Defaults to `false`.
+</ParamField>
+
+Additional methods:
+
+```arduino
+sdcard_type_t cardType()   // CARD_NONE, CARD_MMC, CARD_SD, CARD_SDHC, CARD_UNKNOWN
+uint64_t cardSize()        // card size in bytes
+uint64_t totalBytes()
+uint64_t usedBytes()
+void end()
+```
+
+<Note>
+  For boards with a built-in SDMMC slot, use the `SD_MMC` library which provides a higher-throughput 4-bit or 1-bit SDMMC interface instead of SPI.
+</Note>
+
+---
+
+## Common FS API
+
+All file systems inherit from `fs::FS` and expose the same file-system operations.
+
+### File-system operations
+
+```arduino
+// Open a file. mode is FILE_READ ("r"), FILE_WRITE ("w"), or FILE_APPEND ("a").
+File open(const char* path, const char* mode = FILE_READ, const bool create = false)
+File open(const String& path, const char* mode = FILE_READ, const bool create = false)
+
+bool exists(const char* path)
+bool remove(const char* path)
+bool rename(const char* pathFrom, const char* pathTo)
+bool mkdir(const char* path)
+bool rmdir(const char* path)
+```
+
+### File API
+
+`File` extends `Stream`, so it supports all standard Arduino stream methods in addition to the following:
+
+```arduino
+size_t write(uint8_t)
+size_t write(const uint8_t* buf, size_t size)
+int    read()
+size_t read(uint8_t* buf, size_t size)
+int    available()
+bool   seek(uint32_t pos, SeekMode mode)  // SeekSet, SeekCur, SeekEnd
+size_t position() const
+size_t size() const
+void   close()
+bool   isDirectory()
+File   openNextFile(const char* mode = FILE_READ)
+void   rewindDirectory()
+```
+
+### Example: read, write, and list files with LittleFS
+
+```arduino
+#include "FS.h"
+#include <LittleFS.h>
+
+#define FORMAT_LITTLEFS_IF_FAILED true
+
+void listDir(fs::FS &fs, const char *dirname, uint8_t levels) {
+  File root = fs.open(dirname);
+  if (!root || !root.isDirectory()) return;
+
+  File file = root.openNextFile();
+  while (file) {
+    if (file.isDirectory()) {
+      Serial.print("  DIR : ");
+      Serial.println(file.name());
+      if (levels) listDir(fs, file.path(), levels - 1);
+    } else {
+      Serial.print("  FILE: ");
+      Serial.print(file.name());
+      Serial.print("\tSIZE: ");
+      Serial.println(file.size());
+    }
+    file = root.openNextFile();
+  }
+}
+
+void writeFile(fs::FS &fs, const char *path, const char *message) {
+  File file = fs.open(path, FILE_WRITE);
+  if (!file) return;
+  file.print(message);
+  file.close();
+}
+
+void readFile(fs::FS &fs, const char *path) {
+  File file = fs.open(path);
+  if (!file || file.isDirectory()) return;
+  while (file.available()) Serial.write(file.read());
+  file.close();
+}
+
+void appendFile(fs::FS &fs, const char *path, const char *message) {
+  File file = fs.open(path, FILE_APPEND);
+  if (!file) return;
+  file.print(message);
+  file.close();
+}
+
+void setup() {
+  Serial.begin(115200);
+
+  if (!LittleFS.begin(FORMAT_LITTLEFS_IF_FAILED)) {
+    Serial.println("LittleFS mount failed");
+    return;
+  }
+
+  LittleFS.mkdir("/mydir");
+  writeFile(LittleFS, "/mydir/hello.txt", "Hello ");
+  appendFile(LittleFS, "/mydir/hello.txt", "World!");
+  readFile(LittleFS, "/mydir/hello.txt");
+  listDir(LittleFS, "/", 2);
+
+  LittleFS.remove("/mydir/hello.txt");
+  LittleFS.rmdir("/mydir");
+}
+
+void loop() {}
+```
+
+---
+
+## Uploading files with the Arduino IDE
+
+To pre-populate a file system partition with files from your project, use the **LittleFS Filesystem Uploader** plugin (or the equivalent SPIFFS plugin for older projects).
+
+<Steps>
+  <Step title="Install the plugin">
+    Download and install the [arduino-esp32fs-plugin](https://github.com/me-no-dev/arduino-esp32fs-plugin) or the [LittleFS uploader](https://github.com/lorol/arduino-esp32littlefs-plugin) for your Arduino IDE version.
+  </Step>
+  <Step title="Create a data folder">
+    Create a folder named `data` inside your sketch folder. Place any files you want uploaded into this folder.
+
+    ```
+    MySketch/
+    ├── MySketch.ino
+    └── data/
+        ├── index.html
+        └── style.css
+    ```
+  </Step>
+  <Step title="Select the correct partition scheme">
+    In **Tools → Partition Scheme**, choose a scheme that includes a SPIFFS or LittleFS partition (for example, **Default 4MB with spiffs**).
+  </Step>
+  <Step title="Upload the file system image">
+    Open **Tools → ESP32 LittleFS Data Upload** (or **ESP32 Sketch Data Upload** for SPIFFS). The plugin compiles the `data/` folder into a binary image and flashes it to the correct partition.
+  </Step>
+</Steps>
+
+<Note>
+  The upload tool flashes only the file system partition. Your sketch is not re-uploaded. You can use this tool any time to refresh the file system contents independently of the firmware.
+</Note>

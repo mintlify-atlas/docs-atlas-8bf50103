@@ -1,0 +1,327 @@
+---
+title: "I2S"
+description: "Digital audio communication over the I2S (Inter-IC Sound) bus."
+---
+
+I2S (Inter-IC Sound, written I²S) is a serial bus interface standard for connecting digital audio devices. It separates clock and data signals, making it simpler to use than asynchronous protocols. The ESP32 Arduino implementation wraps the ESP-IDF I2S driver with a stream-compatible API.
+
+The I2S bus uses at least three lines:
+
+| Signal | Parameter | Description |
+|---|---|---|
+| Bit clock (BCLK/SCK) | `bclk` | Continuous serial clock |
+| Word select (WS/LRCLK) | `ws` | 0 = left channel, 1 = right channel |
+| Data out (SDOUT) | `dout` | Output data line |
+| Data in (SDIN) | `din` | Input data line (optional) |
+| Master clock (MCLK) | `mclk` | Optional sync clock for multi-device setups |
+
+<Note>
+All I2S pins can be assigned to almost any GPIO, and the assignment can be changed even during operation.
+</Note>
+
+## Operation modes
+
+| Mode | Description |
+|---|---|
+| `I2S_MODE_STD` | Standard stereo (left/right slots). Supports 8/16/24/32-bit samples. |
+| `I2S_MODE_TDM` | Time Division Multiplexing — variable number of channels. |
+| `I2S_MODE_PDM_TX` | PDM transmit. I2S0 only. 16-bit samples. Requires CLK + DOUT. |
+| `I2S_MODE_PDM_RX` | PDM receive. I2S0 only. 16-bit samples. Requires CLK + DIN. |
+
+STD and TDM modes operate in **duplex** (separate TX and RX pins). PDM modes are **simplex**.
+
+## Data bit width
+
+| Constant | Width |
+|---|---|
+| `I2S_DATA_BIT_WIDTH_8BIT` | 8 bits |
+| `I2S_DATA_BIT_WIDTH_16BIT` | 16 bits |
+| `I2S_DATA_BIT_WIDTH_24BIT` | 24 bits (requires MCLK multiplier = 384) |
+| `I2S_DATA_BIT_WIDTH_32BIT` | 32 bits |
+
+## Slot mode
+
+| Constant | Description |
+|---|---|
+| `I2S_SLOT_MODE_MONO` | Single channel |
+| `I2S_SLOT_MODE_STEREO` | Left and right channels |
+
+## API reference
+
+### `setPins`
+
+Sets pins for standard (STD) or TDM mode. Call before `begin()`.
+
+```arduino
+void setPins(int8_t bclk, int8_t ws, int8_t dout, int8_t din = -1, int8_t mclk = -1);
+```
+
+<ParamField path="bclk" type="int8_t" required>
+  Bit clock GPIO.
+</ParamField>
+
+<ParamField path="ws" type="int8_t" required>
+  Word select GPIO.
+</ParamField>
+
+<ParamField path="dout" type="int8_t" required>
+  Data output GPIO. Pass `-1` if TX not used.
+</ParamField>
+
+<ParamField path="din" type="int8_t">
+  Data input GPIO. Pass `-1` if RX not used.
+</ParamField>
+
+<ParamField path="mclk" type="int8_t">
+  Master clock GPIO. Pass `-1` if not used.
+</ParamField>
+
+---
+
+### `setPinsPdmTx`
+
+Sets pins for PDM TX mode.
+
+```arduino
+void setPinsPdmTx(int8_t clk, int8_t dout0, int8_t dout1 = -1);
+```
+
+---
+
+### `setPinsPdmRx`
+
+Sets pins for PDM RX mode.
+
+```arduino
+void setPinsPdmRx(int8_t clk, int8_t din0, int8_t din1 = -1,
+                  int8_t din2 = -1, int8_t din3 = -1);
+```
+
+---
+
+### `setInverted`
+
+Inverts the BCLK, WS, or MCLK signals (STD/TDM mode). Data pins cannot be inverted.
+
+```arduino
+void setInverted(bool bclk, bool ws, bool mclk = false);
+```
+
+---
+
+### `setInvertedPdm`
+
+Inverts the clock signal in PDM mode.
+
+```arduino
+void setInvertedPdm(bool clk);
+```
+
+---
+
+### `begin`
+
+Initializes and starts the I2S driver in master mode.
+
+```arduino
+bool begin(i2s_mode_t mode, uint32_t rate, i2s_data_bit_width_t bits_cfg,
+           i2s_slot_mode_t ch, int8_t slot_mask = -1);
+```
+
+<ParamField path="mode" type="i2s_mode_t" required>
+  Operation mode: `I2S_MODE_STD`, `I2S_MODE_TDM`, `I2S_MODE_PDM_TX`, or `I2S_MODE_PDM_RX`.
+</ParamField>
+
+<ParamField path="rate" type="uint32_t" required>
+  Sample rate in Hz (e.g. `16000`, `44100`, `48000`).
+</ParamField>
+
+<ParamField path="bits_cfg" type="i2s_data_bit_width_t" required>
+  Sample bit width (e.g. `I2S_DATA_BIT_WIDTH_16BIT`).
+</ParamField>
+
+<ParamField path="ch" type="i2s_slot_mode_t" required>
+  `I2S_SLOT_MODE_MONO` or `I2S_SLOT_MODE_STEREO`.
+</ParamField>
+
+<ParamField path="slot_mask" type="int8_t">
+  Slot mask (e.g. `0b11`). Defaults to `-1` (automatic).
+</ParamField>
+
+Returns `true` on success.
+
+---
+
+### `end`
+
+Deinitializes the I2S driver and frees all resources.
+
+```arduino
+void end();
+```
+
+---
+
+### `configureTX`
+
+Reconfigures the TX channel while the driver is running.
+
+```arduino
+bool configureTX(uint32_t rate, i2s_data_bit_width_t bits_cfg,
+                 i2s_slot_mode_t ch, int8_t slot_mask = -1);
+```
+
+---
+
+### `configureRX`
+
+Reconfigures the RX channel while the driver is running.
+
+```arduino
+bool configureRX(uint32_t rate, i2s_data_bit_width_t bits_cfg,
+                 i2s_slot_mode_t ch,
+                 i2s_rx_transform_t transform = I2S_RX_TRANSFORM_NONE);
+```
+
+<ParamField path="transform" type="i2s_rx_transform_t">
+  Optional data transformation:
+  - `I2S_RX_TRANSFORM_NONE` — no transformation
+  - `I2S_RX_TRANSFORM_32_TO_16` — convert 32-bit width to 16-bit
+  - `I2S_RX_TRANSFORM_16_STEREO_TO_MONO` — mix stereo to mono (16-bit)
+</ParamField>
+
+---
+
+### `write`
+
+Writes audio data to the I2S TX channel.
+
+```arduino
+size_t write(uint8_t *buffer, size_t size);
+size_t write(uint8_t d);
+```
+
+Returns the number of bytes written.
+
+---
+
+### `readBytes`
+
+Reads audio data from the I2S RX channel.
+
+```arduino
+size_t readBytes(char *buffer, size_t size);
+```
+
+Returns the number of bytes read.
+
+---
+
+### `read`
+
+Reads the next available byte from the RX buffer.
+
+```arduino
+int read();
+```
+
+Returns the byte value, or `-1` on error.
+
+---
+
+### `available`
+
+Returns `I2S_READ_CHUNK_SIZE` if data is available, or `-1` if not.
+
+```arduino
+int available();
+```
+
+---
+
+### `recordWAV`
+
+Records audio to a PCM WAV buffer. The caller must free the returned pointer.
+
+```arduino
+uint8_t *recordWAV(size_t rec_seconds, size_t *out_size);
+```
+
+<ParamField path="rec_seconds" type="size_t" required>
+  Duration to record in seconds.
+</ParamField>
+
+<ParamField path="out_size" type="size_t*" required>
+  Filled with the byte size of the returned buffer.
+</ParamField>
+
+Returns a pointer to the WAV data, or `NULL` on failure.
+
+---
+
+### `playWAV`
+
+Plays a PCM WAV from memory.
+
+```arduino
+void playWAV(uint8_t *data, size_t len);
+```
+
+---
+
+### `playMP3`
+
+Decodes and plays an MP3 from memory.
+
+```arduino
+bool playMP3(uint8_t *src, size_t src_len);
+```
+
+---
+
+## Channel state accessors
+
+```arduino
+i2s_chan_handle_t txChan();
+uint32_t          txSampleRate();
+i2s_data_bit_width_t txDataWidth();
+i2s_slot_mode_t   txSlotMode();
+
+i2s_chan_handle_t rxChan();
+uint32_t          rxSampleRate();
+i2s_data_bit_width_t rxDataWidth();
+i2s_slot_mode_t   rxSlotMode();
+```
+
+---
+
+## Example
+
+```arduino
+#include <ESP_I2S.h>
+
+const int buff_size = 128;
+int available_bytes, read_bytes;
+uint8_t buffer[buff_size];
+I2SClass I2S;
+
+void setup() {
+  // SCK=5, WS=25, SDOUT=26, SDIN=35, MCLK=0
+  I2S.setPins(5, 25, 26, 35, 0);
+  I2S.begin(I2S_MODE_STD, 16000, I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO);
+
+  I2S.read();
+  available_bytes = I2S.available();
+
+  if (available_bytes < buff_size) {
+    read_bytes = I2S.readBytes((char *)buffer, available_bytes);
+  } else {
+    read_bytes = I2S.readBytes((char *)buffer, buff_size);
+  }
+
+  I2S.write(buffer, read_bytes);
+  I2S.end();
+}
+
+void loop() {}
+```

@@ -1,0 +1,246 @@
+---
+title: "BLE"
+description: "Bluetooth Low Energy API for ESP32, covering server and client roles, GATT services and characteristics, scanning, advertising, notifications, and security."
+---
+
+The BLE library provides a full Bluetooth Low Energy stack built on top of either Bluedroid or NimBLE (selectable at compile time). The central entry point is the `BLEDevice` class. Include `<BLEDevice.h>` to get started.
+
+<Note>
+BLE is supported on ESP32, ESP32-S3, ESP32-C3, ESP32-C6, ESP32-H2, and ESP32-P4 (via hosted transport). It is **not** available on ESP32-S2.
+</Note>
+
+## Initialization
+
+### BLEDevice::init
+
+Initializes the BLE stack and sets the device name. Must be called once before any other BLE operation.
+
+```arduino
+static bool init(String deviceName = "");
+```
+
+<ParamField path="deviceName" type="String">
+  The Bluetooth device name advertised to peers. An empty string uses a default name.
+</ParamField>
+
+```arduino
+BLEDevice::init("MyESP32");
+```
+
+### BLEDevice::deinit
+
+Shuts down the BLE stack and releases resources.
+
+```arduino
+static void deinit(bool release_memory = false);
+```
+
+### BLEDevice::getAddress
+
+Returns the local BLE address.
+
+```arduino
+static BLEAddress getAddress();
+```
+
+## Server role
+
+A BLE server hosts GATT services and characteristics that clients can discover and interact with.
+
+<Steps>
+  <Step title="Initialize BLE and create a server">
+    ```arduino
+    BLEDevice::init("UART Service");
+    BLEServer *pServer = BLEDevice::createServer();
+    pServer->setCallbacks(new MyServerCallbacks());
+    ```
+  </Step>
+  <Step title="Create a service and characteristics">
+    ```arduino
+    #define SERVICE_UUID           "6E400001-B5A3-F393-E0A9-E50E24DCCA9E"
+    #define CHARACTERISTIC_UUID_TX "6E400003-B5A3-F393-E0A9-E50E24DCCA9E"
+    #define CHARACTERISTIC_UUID_RX "6E400002-B5A3-F393-E0A9-E50E24DCCA9E"
+
+    BLEService *pService = pServer->createService(SERVICE_UUID);
+
+    BLECharacteristic *pTxChar = pService->createCharacteristic(
+      CHARACTERISTIC_UUID_TX,
+      BLECharacteristic::PROPERTY_NOTIFY
+    );
+    pTxChar->addDescriptor(new BLE2902());
+
+    BLECharacteristic *pRxChar = pService->createCharacteristic(
+      CHARACTERISTIC_UUID_RX,
+      BLECharacteristic::PROPERTY_WRITE
+    );
+    pRxChar->setCallbacks(new MyCallbacks());
+    ```
+  </Step>
+  <Step title="Start the service and begin advertising">
+    ```arduino
+    pService->start();
+    pServer->getAdvertising()->start();
+    ```
+  </Step>
+</Steps>
+
+### Server callbacks
+
+Implement `BLEServerCallbacks` to react to connect and disconnect events.
+
+```arduino
+class MyServerCallbacks : public BLEServerCallbacks {
+  void onConnect(BLEServer *pServer) {
+    Serial.println("Device connected");
+  }
+
+  void onDisconnect(BLEServer *pServer) {
+    Serial.println("Device disconnected");
+    // Restart advertising so new clients can connect
+    pServer->startAdvertising();
+  }
+};
+```
+
+### Characteristic callbacks
+
+Implement `BLECharacteristicCallbacks` to handle reads and writes from a client.
+
+```arduino
+class MyCallbacks : public BLECharacteristicCallbacks {
+  void onWrite(BLECharacteristic *pCharacteristic) {
+    String rxValue = pCharacteristic->getValue();
+    if (rxValue.length() > 0) {
+      Serial.print("Received: ");
+      Serial.println(rxValue);
+    }
+  }
+};
+```
+
+### Notify
+
+Send a notification to all subscribed clients.
+
+```arduino
+uint8_t txValue = 0;
+
+if (deviceConnected) {
+  pTxCharacteristic->setValue(&txValue, 1);
+  pTxCharacteristic->notify();
+  txValue++;
+}
+```
+
+## Client role
+
+A BLE client scans for servers, connects to them, and reads or writes their characteristics.
+
+```arduino
+BLEClient *pClient = BLEDevice::createClient();
+pClient->connect(serverAddress);
+
+BLERemoteService *pService = pClient->getService(SERVICE_UUID);
+BLERemoteCharacteristic *pChar = pService->getCharacteristic(CHAR_UUID);
+
+String value = pChar->readValue();
+Serial.println("Value: " + value);
+
+pClient->disconnect();
+```
+
+## Scanning
+
+`BLEScan` discovers advertising devices nearby.
+
+```arduino
+#include <BLEDevice.h>
+#include <BLEScan.h>
+#include <BLEAdvertisedDevice.h>
+
+int scanTime = 5;  // seconds
+BLEScan *pBLEScan;
+
+class MyAdvertisedDeviceCallbacks : public BLEAdvertisedDeviceCallbacks {
+  void onResult(BLEAdvertisedDevice advertisedDevice) {
+    Serial.printf("Advertised Device: %s\n",
+                  advertisedDevice.toString().c_str());
+  }
+};
+
+void setup() {
+  Serial.begin(115200);
+  BLEDevice::init("");
+
+  pBLEScan = BLEDevice::getScan();
+  pBLEScan->setAdvertisedDeviceCallbacks(new MyAdvertisedDeviceCallbacks());
+  pBLEScan->setActiveScan(true);
+  pBLEScan->setInterval(100);
+  pBLEScan->setWindow(99);
+}
+
+void loop() {
+  BLEScanResults *foundDevices = pBLEScan->start(scanTime, false);
+  Serial.print("Devices found: ");
+  Serial.println(foundDevices->getCount());
+  pBLEScan->clearResults();
+  delay(2000);
+}
+```
+
+## Advertising
+
+Retrieve the `BLEAdvertising` object and configure it before starting.
+
+```arduino
+static BLEAdvertising *getAdvertising();
+static void startAdvertising();
+static void stopAdvertising();
+```
+
+```arduino
+BLEAdvertising *pAdvertising = BLEDevice::getAdvertising();
+pAdvertising->addServiceUUID(SERVICE_UUID);
+pAdvertising->setScanResponse(true);
+BLEDevice::startAdvertising();
+```
+
+## Security
+
+`BLESecurity` configures pairing and encryption. Use `BLEDevice::setSecurityCallbacks()` to handle pairing events.
+
+```arduino
+static void setSecurityCallbacks(BLESecurityCallbacks *pCallbacks);
+```
+
+```arduino
+BLESecurity *pSecurity = new BLESecurity();
+pSecurity->setAuthenticationMode(ESP_LE_AUTH_REQ_SC_MITM_BOND);
+pSecurity->setCapability(ESP_IO_CAP_IO);
+pSecurity->setInitEncryptionKey(ESP_BLE_ENC_KEY_MASK | ESP_BLE_ID_KEY_MASK);
+```
+
+## Power and MTU
+
+```arduino
+static void setPower(esp_power_level_t powerLevel,
+                     esp_ble_power_type_t powerType = ESP_BLE_PWR_TYPE_DEFAULT);
+
+static esp_err_t setMTU(uint16_t mtu);
+static uint16_t  getMTU();
+```
+
+## BLEDevice reference
+
+| Method | Description |
+|---|---|
+| `BLEDevice::init(name)` | Initialize the BLE stack with a device name |
+| `BLEDevice::createServer()` | Create a GATT server instance |
+| `BLEDevice::createClient()` | Create a GATT client instance |
+| `BLEDevice::getScan()` | Get the BLE scan object |
+| `BLEDevice::getAdvertising()` | Get the advertising object |
+| `BLEDevice::startAdvertising()` | Start advertising |
+| `BLEDevice::stopAdvertising()` | Stop advertising |
+| `BLEDevice::getAddress()` | Get the local BLE address |
+| `BLEDevice::setMTU(mtu)` | Set the maximum transmission unit |
+| `BLEDevice::deinit()` | Shut down the BLE stack |

@@ -1,0 +1,237 @@
+---
+title: "GPIO"
+description: "Control digital input and output pins, and attach pin-change interrupts."
+---
+
+GPIO (General Purpose Input Output) is the most fundamental peripheral on any microcontroller. It lets you read digital signals from sensors, buttons, and other devices, and drive outputs such as LEDs, relays, and displays.
+
+<Note>
+Some GPIOs have special restrictions (input-only, strapping pins, etc.) and not all pins are accessible on every development board. Consult your board's pinout diagram before assigning pins.
+</Note>
+
+## GPIO modes
+
+Configure each pin with `pinMode` before reading or writing.
+
+| Mode | Value | Description |
+|---|---|---|
+| `INPUT` | `0x01` | High-impedance input, no pull resistor |
+| `OUTPUT` | `0x03` | Output; state is also readable |
+| `INPUT_PULLUP` | `0x05` | Input with internal 45 kΩ pull-up |
+| `INPUT_PULLDOWN` | `0x09` | Input with internal 45 kΩ pull-down |
+| `OUTPUT_OPEN_DRAIN` | `0x13` | Open-drain output |
+| `ANALOG` | `0xC0` | Analog mode (used by ADC/DAC) |
+
+## API reference
+
+### `pinMode`
+
+Sets the operating mode for a GPIO pin.
+
+```arduino
+void pinMode(uint8_t pin, uint8_t mode);
+```
+
+<ParamField path="pin" type="uint8_t" required>
+  GPIO pin number.
+</ParamField>
+
+<ParamField path="mode" type="uint8_t" required>
+  One of `INPUT`, `OUTPUT`, `INPUT_PULLUP`, `INPUT_PULLDOWN`, `OUTPUT_OPEN_DRAIN`, or `ANALOG`.
+</ParamField>
+
+---
+
+### `digitalWrite`
+
+Sets a configured output pin `HIGH` or `LOW`.
+
+```arduino
+void digitalWrite(uint8_t pin, uint8_t val);
+```
+
+<ParamField path="pin" type="uint8_t" required>
+  GPIO pin number (must be configured as `OUTPUT`).
+</ParamField>
+
+<ParamField path="val" type="uint8_t" required>
+  `HIGH` (1) or `LOW` (0).
+</ParamField>
+
+---
+
+### `digitalRead`
+
+Reads the current state of an input pin.
+
+```arduino
+int digitalRead(uint8_t pin);
+```
+
+<ParamField path="pin" type="uint8_t" required>
+  GPIO pin number (must be configured as `INPUT`).
+</ParamField>
+
+Returns `HIGH` or `LOW`.
+
+---
+
+## Interrupt API
+
+The ESP32 GPIO peripheral supports hardware interrupts on any GPIO pin.
+
+### Interrupt modes
+
+| Constant | Description |
+|---|---|
+| `RISING` | Trigger on low-to-high transition |
+| `FALLING` | Trigger on high-to-low transition |
+| `CHANGE` | Trigger on any edge |
+| `ONLOW` | Trigger while pin is LOW |
+| `ONHIGH` | Trigger while pin is HIGH |
+| `ONLOW_WE` | Trigger while LOW, wakeup-capable |
+| `ONHIGH_WE` | Trigger while HIGH, wakeup-capable |
+| `DISABLED` | No interrupt |
+
+### `attachInterrupt`
+
+Attaches an interrupt handler to a pin.
+
+```arduino
+void attachInterrupt(uint8_t pin, void (*handler)(void), int mode);
+```
+
+<ParamField path="pin" type="uint8_t" required>
+  GPIO pin number.
+</ParamField>
+
+<ParamField path="handler" type="void (*)(void)" required>
+  ISR function with no arguments. Mark it `ARDUINO_ISR_ATTR`.
+</ParamField>
+
+<ParamField path="mode" type="int" required>
+  Interrupt trigger mode (see table above).
+</ParamField>
+
+---
+
+### `attachInterruptArg`
+
+Attaches an interrupt handler that receives a user-provided argument.
+
+```arduino
+void attachInterruptArg(uint8_t pin, void (*handler)(void*), void *arg, int mode);
+```
+
+<ParamField path="pin" type="uint8_t" required>
+  GPIO pin number.
+</ParamField>
+
+<ParamField path="handler" type="void (*)(void*)" required>
+  ISR function that receives `arg` as its parameter.
+</ParamField>
+
+<ParamField path="arg" type="void*" required>
+  Pointer passed to the handler on every interrupt.
+</ParamField>
+
+<ParamField path="mode" type="int" required>
+  Interrupt trigger mode.
+</ParamField>
+
+---
+
+### `detachInterrupt`
+
+Removes the interrupt handler from a pin.
+
+```arduino
+void detachInterrupt(uint8_t pin);
+```
+
+<ParamField path="pin" type="uint8_t" required>
+  GPIO pin number.
+</ParamField>
+
+---
+
+## Examples
+
+### Basic input/output
+
+Toggle an LED with a button using the internal pull-up resistor.
+
+```arduino
+#define LED    12
+#define BUTTON 2
+
+uint8_t stateLED = 0;
+
+void setup() {
+  pinMode(LED, OUTPUT);
+  pinMode(BUTTON, INPUT_PULLUP);
+}
+
+void loop() {
+  if (!digitalRead(BUTTON)) {
+    stateLED = stateLED ^ 1;
+    digitalWrite(LED, stateLED);
+  }
+}
+```
+
+### GPIO interrupts
+
+Count button presses using `attachInterrupt` and `attachInterruptArg`.
+
+```arduino
+#include <Arduino.h>
+
+struct Button {
+  const uint8_t PIN;
+  uint32_t numberKeyPresses;
+  bool pressed;
+};
+
+Button button1 = {23, 0, false};
+Button button2 = {18, 0, false};
+
+void ARDUINO_ISR_ATTR isr(void *arg) {
+  Button *s = static_cast<Button *>(arg);
+  s->numberKeyPresses += 1;
+  s->pressed = true;
+}
+
+void ARDUINO_ISR_ATTR isr() {
+  button2.numberKeyPresses += 1;
+  button2.pressed = true;
+}
+
+void setup() {
+  Serial.begin(115200);
+  pinMode(button1.PIN, INPUT_PULLUP);
+  attachInterruptArg(button1.PIN, isr, &button1, FALLING);
+  pinMode(button2.PIN, INPUT_PULLUP);
+  attachInterrupt(button2.PIN, isr, FALLING);
+}
+
+void loop() {
+  if (button1.pressed) {
+    Serial.printf("Button 1 pressed %" PRIu32 " times\n", button1.numberKeyPresses);
+    button1.pressed = false;
+  }
+  if (button2.pressed) {
+    Serial.printf("Button 2 pressed %" PRIu32 " times\n", button2.numberKeyPresses);
+    button2.pressed = false;
+  }
+  static uint32_t lastMillis = 0;
+  if (millis() - lastMillis > 10000) {
+    lastMillis = millis();
+    detachInterrupt(button1.PIN);
+  }
+}
+```
+
+<Warning>
+ISR functions must be placed in IRAM. Use the `ARDUINO_ISR_ATTR` attribute on every interrupt handler to ensure it is loaded into internal RAM.
+</Warning>

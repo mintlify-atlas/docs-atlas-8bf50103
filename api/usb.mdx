@@ -1,0 +1,314 @@
+---
+title: "USB"
+description: "Native USB device support for ESP32-S2 and ESP32-S3, including USB CDC serial and USB MSC mass storage."
+---
+
+The USB library wraps TinyUSB to expose the ESP32's native USB OTG peripheral as a device-mode USB peripheral. Two classes cover the most common use cases:
+
+- **`USBCDC`** — virtual serial port (CDC-ACM), accessible as `USBSerial`.
+- **`USBMSC`** — mass storage device, making flash or RAM appear as a USB drive.
+
+The shared `ESPUSB` class (global instance `USB`) manages device-level descriptor fields and the `begin()` call that starts the USB stack.
+
+<Warning>
+Native USB OTG is only available on **ESP32-S2** and **ESP32-S3**. Some chips such as ESP32-C3 and ESP32-C6 include a built-in CDC+JTAG peripheral (`Serial` on USB) that is separate from this library. ESP32 original, ESP32-S2 without USB, and ESP32-H2 do not support this library.
+</Warning>
+
+## Enabling USB in a sketch
+
+Include `<USB.h>` and call `USB.begin()` after configuring any CDC or MSC instances. If the board's Arduino core is set to use `ARDUINO_USB_CDC_ON_BOOT`, `USBSerial` is already available without explicit setup.
+
+```arduino
+#include "USB.h"
+
+// USBSerial is automatically available when ARDUINO_USB_CDC_ON_BOOT=1
+// Otherwise declare it:
+// USBCDC USBSerial;
+
+void setup() {
+  USBSerial.begin();
+  USB.begin();
+}
+```
+
+## ESPUSB (USB device descriptor)
+
+### begin
+
+Starts the USB stack. Must be called after configuring descriptors and after calling `begin()` on any class instances (CDC, MSC).
+
+```arduino
+bool begin();
+```
+
+### VID / PID
+
+Set the USB Vendor ID and Product ID reported to the host.
+
+```arduino
+bool     VID(uint16_t v);
+uint16_t VID(void);          // default: 0x303A
+
+bool     PID(uint16_t p);
+uint16_t PID(void);          // default: 0x0002
+```
+
+<Note>
+You cannot freely choose a VID. Espressif's VID (`0x303A`) is pre-assigned. If you need a unique VID for a commercial product, purchase one from the USB Implementers Forum at https://www.usb.org/getting-vendor-id.
+</Note>
+
+### Device strings
+
+```arduino
+bool        productName(const char *name);
+const char *productName(void);
+
+bool        manufacturerName(const char *name);
+const char *manufacturerName(void);
+
+bool        serialNumber(const char *name);
+const char *serialNumber(void);  // default: "0"
+```
+
+### usbPower
+
+Reports the current draw to the host. This is informational only and does not change the physical power supplied.
+
+```arduino
+bool     usbPower(uint16_t mA);
+uint16_t usbPower(void);     // default: 500 mA
+```
+
+### webUSB / webUSBURL
+
+Enables WebUSB so a Chrome-based browser can access the device directly.
+
+```arduino
+bool        webUSB(bool enabled);
+bool        webUSBURL(const char *url);
+const char *webUSBURL(void);
+```
+
+### onEvent
+
+Registers a callback for USB bus events.
+
+```arduino
+void onEvent(esp_event_handler_t callback);
+void onEvent(arduino_usb_event_t event, esp_event_handler_t callback);
+```
+
+Available `arduino_usb_event_t` values:
+
+| Event | When it fires |
+|---|---|
+| `ARDUINO_USB_STARTED_EVENT` | USB cable plugged in |
+| `ARDUINO_USB_STOPPED_EVENT` | USB cable unplugged |
+| `ARDUINO_USB_SUSPEND_EVENT` | Host suspends USB |
+| `ARDUINO_USB_RESUME_EVENT` | Host resumes USB |
+
+### enableDFU
+
+Enables DFU (Device Firmware Update) capability.
+
+```arduino
+bool enableDFU();
+```
+
+## USB CDC (serial)
+
+`USBCDC` is a `Stream`-compatible serial class. The global `USBSerial` instance is declared automatically when CDC-on-boot is enabled.
+
+### begin / end
+
+```arduino
+void begin(unsigned long baud = 0);
+void end();
+```
+
+<ParamField path="baud" type="unsigned long">
+  Baud rate for the virtual COM port as seen by the host. Can be any value; the ESP32 ignores it internally. Use `0` for the default.
+</ParamField>
+
+### read / write / available
+
+`USBCDC` implements the full `Stream` interface:
+
+```arduino
+int    available(void);
+int    availableForWrite(void);
+int    peek(void);
+int    read(void);
+size_t read(uint8_t *buffer, size_t size);
+size_t write(uint8_t c);
+size_t write(const uint8_t *buffer, size_t size);
+void   flush(void);
+```
+
+### setRxBufferSize / setTxTimeoutMs
+
+```arduino
+size_t setRxBufferSize(size_t size);
+void   setTxTimeoutMs(uint32_t timeout);
+```
+
+### baudRate / setDebugOutput / enableReboot
+
+```arduino
+uint32_t baudRate();
+
+// Redirect debug log output (normally on UART0) to the USB CDC port
+void setDebugOutput(bool);
+
+// Allow host to reboot the ESP32 by toggling DTR+RTS (like esptool)
+void enableReboot(bool enable);
+bool rebootEnabled(void);
+```
+
+### CDC events
+
+```arduino
+void onEvent(esp_event_handler_t callback);
+void onEvent(arduino_usb_cdc_event_t event, esp_event_handler_t callback);
+```
+
+| Event | Meaning |
+|---|---|
+| `ARDUINO_USB_CDC_CONNECTED_EVENT` | Host opened the COM port |
+| `ARDUINO_USB_CDC_DISCONNECTED_EVENT` | Host closed the COM port |
+| `ARDUINO_USB_CDC_LINE_STATE_EVENT` | DTR or RTS changed |
+| `ARDUINO_USB_CDC_LINE_CODING_EVENT` | Host changed baud/parity/stop bits |
+| `ARDUINO_USB_CDC_RX_EVENT` | Data received |
+| `ARDUINO_USB_CDC_TX_EVENT` | Transmit complete |
+| `ARDUINO_USB_CDC_RX_OVERFLOW_EVENT` | RX buffer overflowed |
+
+### USBSerial example
+
+```arduino
+#include "USB.h"
+
+#if !ARDUINO_USB_CDC_ON_BOOT
+USBCDC USBSerial;
+#endif
+
+static void usbEventCallback(void *arg, esp_event_base_t event_base,
+                              int32_t event_id, void *event_data) {
+  if (event_base == ARDUINO_USB_CDC_EVENTS) {
+    arduino_usb_cdc_event_data_t *data =
+      (arduino_usb_cdc_event_data_t *)event_data;
+    if (event_id == ARDUINO_USB_CDC_RX_EVENT) {
+      uint8_t buf[data->rx.len];
+      size_t len = USBSerial.read(buf, data->rx.len);
+      Serial.write(buf, len);   // echo to UART
+    }
+  }
+}
+
+void setup() {
+  Serial.begin(115200);
+  USB.onEvent(usbEventCallback);
+  USBSerial.onEvent(usbEventCallback);
+  USBSerial.begin();
+  USB.begin();
+}
+
+void loop() {
+  while (Serial.available()) {
+    size_t l = Serial.available();
+    uint8_t b[l];
+    l = Serial.read(b, l);
+    USBSerial.write(b, l);
+  }
+}
+```
+
+## USB MSC (mass storage)
+
+`USBMSC` makes the ESP32 appear as a USB flash drive. You supply read/write callbacks that map USB block operations to your storage (SPIFFS, SD, internal RAM, etc.).
+
+### begin / end
+
+```arduino
+bool begin(uint32_t block_count, uint16_t block_size);
+void end();
+```
+
+<ParamField path="block_count" type="uint32_t" required>
+  Total number of sectors (disk blocks).
+</ParamField>
+
+<ParamField path="block_size" type="uint16_t" required>
+  Size of each sector in bytes. Standard value is `512`.
+</ParamField>
+
+### Storage identification
+
+```arduino
+void vendorID(const char *vid);      // max 8 chars
+void productID(const char *pid);     // max 16 chars
+void productRevision(const char *ver); // max 4 chars
+```
+
+### Callbacks
+
+```arduino
+void onRead(msc_read_cb cb);
+void onWrite(msc_write_cb cb);
+void onStartStop(msc_start_stop_cb cb);
+void mediaPresent(bool media_present);
+```
+
+### MSC example
+
+```arduino
+#include "USB.h"
+#include "USBMSC.h"
+
+USBMSC MSC;
+
+static const uint32_t DISK_SECTOR_COUNT = 16;
+static const uint16_t DISK_SECTOR_SIZE  = 512;
+
+static uint8_t msc_disk[DISK_SECTOR_COUNT][DISK_SECTOR_SIZE];
+
+static int32_t onRead(uint32_t lba, uint32_t offset,
+                      void *buffer, uint32_t bufsize) {
+  memcpy(buffer, msc_disk[lba] + offset, bufsize);
+  return bufsize;
+}
+
+static int32_t onWrite(uint32_t lba, uint32_t offset,
+                       uint8_t *buffer, uint32_t bufsize) {
+  memcpy(msc_disk[lba] + offset, buffer, bufsize);
+  return bufsize;
+}
+
+static bool onStartStop(uint8_t power_condition, bool start, bool load_eject) {
+  return true;
+}
+
+void setup() {
+  Serial.begin(115200);
+
+  USB.onEvent([](void *arg, esp_event_base_t base, int32_t id, void *data) {
+    if (id == ARDUINO_USB_STARTED_EVENT) Serial.println("USB PLUGGED");
+  });
+
+  MSC.vendorID("ESP32");
+  MSC.productID("USB_MSC");
+  MSC.productRevision("1.0");
+  MSC.onRead(onRead);
+  MSC.onWrite(onWrite);
+  MSC.onStartStop(onStartStop);
+  MSC.mediaPresent(true);
+  MSC.begin(DISK_SECTOR_COUNT, DISK_SECTOR_SIZE);
+
+  USB.begin();
+}
+
+void loop() {}
+```
+
+<Tip>
+The minimum disk size that Windows will mount is 8 KB (16 × 512-byte sectors). Smaller disks may be rejected by the host OS.
+</Tip>

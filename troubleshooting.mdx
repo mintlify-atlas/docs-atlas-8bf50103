@@ -1,0 +1,284 @@
+---
+title: "Troubleshooting"
+description: "Solutions for common issues encountered during installation, compilation, flashing, and runtime with Arduino ESP32."
+---
+
+If you run into a problem not covered here, check the [ESP32 Arduino Core GitHub repository](https://github.com/espressif/arduino-esp32) or the [ESP32 community forums](https://esp32.com).
+
+## Installation issues
+
+<AccordionGroup>
+  <Accordion title="Slow or unstable downloads">
+    Users in China may experience slow connection speeds or timeouts when downloading from GitHub. Use the Jihulab mirror instead as your boards manager source:
+
+    ```
+    https://jihulab.com/esp-mirror/espressif/arduino-esp32.git
+    ```
+
+    JSON files for the boards manager are available at the following mirror URLs:
+
+    **Stable release:**
+    ```
+    https://jihulab.com/esp-mirror/espressif/arduino-esp32/-/raw/gh-pages/package_esp32_index_cn.json
+    ```
+
+    **Development release:**
+    ```
+    https://jihulab.com/esp-mirror/espressif/arduino-esp32/-/raw/gh-pages/package_esp32_dev_index_cn.json
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Compilation and build errors
+
+<AccordionGroup>
+  <Accordion title='"python": executable file not found in $PATH'>
+    When compiling on Ubuntu, you may see:
+
+    ```bash
+    "exec: "python": executable file not found in $PATH
+    Error compiling for board ESP32 Dev Module"
+    ```
+
+    This happens because Ubuntu does not create a `python` symlink by default — only `python3` is available.
+
+    **Fix:** Install the `python-is-python3` package to create the required symlink:
+
+    ```bash
+    sudo apt install python-is-python3
+    ```
+
+    On other operating systems, verify that Python is installed and that the `python` command is on your `$PATH`.
+  </Accordion>
+
+  <Accordion title="Wrong chip error during build">
+    If you see a message like the following at build output:
+
+    ```
+    A fatal error occurred: This chip is ESP32 not ESP32-S2. Wrong --chip argument?
+    ```
+
+    The board selected in the Tools menu does not match the chip on your hardware.
+
+    **Fix:** Go to **Tools → Board → ESP32 Arduino** and select the correct board for your hardware. If your exact board is not listed, choose the matching generic `ESP32-XX Dev Module` for your SoC family.
+  </Accordion>
+
+  <Accordion title="Extra compile flags break the build">
+    If you pass extra flags via `build.extra_flags` or similar, they may overwrite required default flags in v3.x.
+
+    **Fix:** Make sure your custom C and C++ extra flags include `-MMD -c`. For example:
+
+    ```bash
+    -MMD -c -DYOUR_CUSTOM_DEFINE=1
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Upload failures
+
+<AccordionGroup>
+  <Accordion title="Timed out waiting for packet header">
+    The most common upload error is:
+
+    ```
+    A fatal error occurred: Failed to connect to ESP32: Timed out waiting for packet header
+    ```
+
+    This means the ESP32 did not enter download mode before the upload began. The ESP32 must have **GPIO0** held LOW while the **EN** (enable/reset) pin is toggled to enter download mode.
+
+    **Try the following steps in order:**
+
+    1. Check your USB cable — some cables are charge-only and carry no data. Try a different cable.
+    2. Change the USB port. Prefer a direct connection to the computer and avoid USB hubs. Some ports share power with charging ports.
+    3. Check your power supply.
+    4. Make sure nothing is connected to the **TX** and **RX** pins during upload.
+    5. Hold down the **BOOT** button on your ESP32 board while the IDE initiates the upload, then release it once uploading starts.
+    6. Manually force download mode: hold **GPIO0** LOW, press and release **EN**, then release **GPIO0**.
+    7. Solder a **10 µF** capacitor in parallel with the **RST** and **GND** pins to add a reset delay circuit for automatic download mode entry.
+    8. If using external power connected to header pins, double-check you have not confused **CMD** (usually next to the `5V` pin) and **GND**.
+  </Accordion>
+
+  <Accordion title="Board not detected by the computer">
+    If no serial port appears when you connect your board:
+
+    1. Check whether the USB driver is missing. Download the Silicon Labs CP210x driver from the [USB to UART Bridge VCP Drivers page](https://www.silabs.com/developers/usb-to-uart-bridge-vcp-drivers).
+    2. Try a different USB cable.
+    3. Try a different USB port.
+    4. Check your power supply — some boards need more current than a low-power USB port provides.
+    5. Check whether the board is damaged or defective.
+  </Accordion>
+
+  <Accordion title="Wrong partition scheme or flash size selected">
+    If your sketch fails to boot after upload, or the IDE reports a partition error, you may have selected the wrong flash size or partition scheme.
+
+    **Fix:**
+    1. In **Tools → Flash Size**, select the flash size that matches your module. Common sizes are 2 MB, 4 MB, 8 MB, and 16 MB.
+    2. In **Tools → Partition Scheme**, choose a scheme compatible with your selected flash size.
+
+    <Warning>
+      Selecting the wrong partition scheme for your flash size will cause the device to crash at boot.
+    </Warning>
+  </Accordion>
+</AccordionGroup>
+
+## Serial Monitor issues
+
+<AccordionGroup>
+  <Accordion title="No output in the Serial Monitor">
+    If you have uploaded a sketch but see no output from `Serial.print()`:
+
+    Newer ESP32 variants have two possible USB connectors: a **USB** connector and a **UART** connector.
+
+    - The **UART** connector goes through an external USB-to-UART adapter and typically appears as a Silicon Labs CP210x device.
+    - The **USB** connector uses USB CDC and appears as an Espressif USB JTAG/serial debug unit.
+
+    The `Serial` object routes to different hardware depending on your Tools menu settings:
+
+    - If you are using the **UART connector**, disable USB CDC on boot: set **USB CDC On Boot** to **Disabled** (`-D ARDUINO_USB_CDC_ON_BOOT=0`).
+    - If you are using the **USB connector**, enable USB CDC on boot: set **USB CDC On Boot** to **Enabled** (`-D ARDUINO_USB_CDC_ON_BOOT=1`) and set **USB Mode** to **Hardware CDC and JTAG** (`-D ARDUINO_USB_MODE=1`).
+
+    <Note>
+      The original ESP32 only has a UART connector. Other single-connector variants typically use USB. Check your board's [datasheet](https://products.espressif.com) or [hardware guide](https://www.espressif.com/en/products/devkits) if you are unsure.
+    </Note>
+
+    USB CDC may not initialize in time to capture all output if your device is in a tight reboot loop. In that case, lower the debug level or add a `delay()` before your first `Serial.print()`.
+
+    To use UART output explicitly when USB CDC is active, use `Serial0` instead of `Serial`:
+
+    ```arduino
+    Serial0.println("This prints to UART0, not USB CDC");
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Wi-Fi connectivity
+
+<AccordionGroup>
+  <Accordion title="Board does not connect to WEP or WPA networks">
+    WEP and WPA have well-known security vulnerabilities. The ESP32 enforces a minimum security level by default and will refuse to connect to these networks.
+
+    <Warning>
+      WEP and WPA support may be removed in a future release. Migrate your network to WPA2 or WPA3 if possible.
+    </Warning>
+
+    If you must connect to a legacy network, lower the minimum security level in your sketch:
+
+    ```arduino
+    WiFi.setMinSecurity(WIFI_AUTH_WEP);     // Lower minimum to WEP
+    // or
+    WiFi.setMinSecurity(WIFI_AUTH_WPA_PSK); // Lower minimum to WPA
+    ```
+  </Accordion>
+
+  <Accordion title="Board does not connect to WPA3 networks">
+    WPA3 support is resource-intensive and may not be compiled into the SDK you are using.
+
+    Check whether WPA3 support is present in your SDK at compile time:
+
+    ```arduino
+    #ifndef CONFIG_ESP32_WIFI_ENABLE_WPA3_SAE
+    #warning "No WPA3 support."
+    #endif
+    ```
+
+    If WPA3 is not available, you need to rebuild the ESP32 Arduino libraries with WPA3 enabled. See the [esp32-arduino-lib-builder](https://github.com/espressif/esp32-arduino-lib-builder) documentation for instructions.
+  </Accordion>
+</AccordionGroup>
+
+## Storage and filesystem issues
+
+<AccordionGroup>
+  <Accordion title="SPIFFS mount failed (-10025 or Error: -1)">
+    When you see an error like:
+
+    ```shell
+    E (588) SPIFFS: mount failed, -10025
+    [E][SPIFFS.cpp:47] begin(): Mounting SPIFFS failed! Error: -1
+    ```
+
+    The SPIFFS partition may be unformatted or corrupted.
+
+    **Fix:** Pass `true` to `begin()` to format the partition automatically on failure:
+
+    ```cpp
+    SPIFFS.begin(true);
+    ```
+
+    The full method signature is:
+
+    ```cpp
+    bool begin(bool formatOnFail = false,
+               const char *basePath = "/spiffs",
+               uint8_t maxOpenFiles = 10,
+               const char *partitionLabel = NULL);
+    ```
+  </Accordion>
+
+  <Accordion title="SD card mount fails with physical drive error">
+    Even with correct wiring you may see:
+
+    ```shell
+    [E][sd_diskio.cpp:807] sdcard_mount(): f_mount failed: (3) The physical drive cannot work
+    ```
+
+    Most SD card mount failures are caused by poor electrical connections on prototyping wires.
+
+    **Fix:**
+    1. Solder all connections, or use high-quality connectors. This is the most reliable fix.
+    2. When using the `SD_MMC` library, all data pins must be pulled up with an external 10 kΩ resistor to 3.3 V — including the card's D3 pin, even when using a 1-bit connection and D3 is not actively used.
+    3. As a software workaround, specify SPI pins manually:
+
+    ```cpp
+    int SD_CS_PIN = 19;
+    SPI.begin(18, 36, 26, SD_CS_PIN);
+    SPI.setDataMode(SPI_MODE0);
+    SD.begin(SD_CS_PIN);
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Runtime crashes and memory issues
+
+<AccordionGroup>
+  <Accordion title="ESP32-S3 reboots immediately with a bare-minimum sketch">
+    Some ESP32-S3 boards include Quad SPI (QSPI) or Octal SPI (OPI) PSRAM. If you upload to such a board with the default Tools settings, the device reboots repeatedly with output similar to:
+
+    ```bash
+    E (124) esp_core_dump_flash: Core dump flash config is corrupted! CRC=0x7bd5c66f instead of 0x0
+    Rebooting...
+    assert failed: do_core_init startup.c:326 (flash_ret == ESP_OK)
+    ```
+
+    The default PSRAM setting does not match the PSRAM type on your module.
+
+    **Fix:** Identify your exact module version and set the correct **PSRAM** option in **Tools → PSRAM**.
+
+    **How to identify your module:**
+    1. Look at the text on the metal shield of your module, just below the ESP logo. It will say `ESP32-S3-WROOM-1` or `ESP32-S3-WROOM-2`.
+    2. Find the version code in the lower-left corner of the shield (use a camera or magnifier — the text is very small).
+    3. Use the table below to find your PSRAM type.
+
+    | Module | Code | Flash mode | PSRAM setting |
+    |--------|------|------------|---------------|
+    | WROOM-1 | N4 | QSPI | — (no change needed) |
+    | WROOM-1 | N8 | QSPI | — |
+    | WROOM-1 | N16 | QSPI | — |
+    | WROOM-1 | H4 | QSPI | — |
+    | WROOM-1 | N4R2 | QSPI | QSPI PSRAM |
+    | WROOM-1 | N8R2 | QSPI | QSPI PSRAM |
+    | WROOM-1 | N16R2 | QSPI | QSPI PSRAM |
+    | WROOM-1 | N4R8 | QSPI | OPI PSRAM |
+    | WROOM-1 | N8R8 | QSPI | OPI PSRAM |
+    | WROOM-1 | N16R8 | QSPI | OPI PSRAM |
+    | WROOM-2 | N16R8V | OPI | OPI PSRAM |
+    | WROOM-2 | N32R8V | OPI | OPI PSRAM |
+
+    - If the PSRAM column shows **—**, no change is needed.
+    - For QSPI: **Tools → PSRAM → QSPI PSRAM**.
+    - For OPI: **Tools → PSRAM → OPI PSRAM**.
+
+    <Note>
+      All WROOM-2 modules have OPI PSRAM.
+    </Note>
+  </Accordion>
+</AccordionGroup>

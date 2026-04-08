@@ -1,0 +1,515 @@
+---
+title: "OTA updates"
+description: "Update ESP32 firmware over Wi-Fi using ArduinoOTA, HTTPUpdate, or the low-level Update class."
+---
+
+Over-the-air (OTA) updates let you flash new firmware to a running ESP32 without a physical USB connection. Three libraries cover the most common scenarios:
+
+<CardGroup cols={3}>
+  <Card title="ArduinoOTA" icon="wifi">
+    Push updates directly from the Arduino IDE or `espota.py` over the local network.
+  </Card>
+  <Card title="HTTPUpdate" icon="cloud-download">
+    Pull firmware from an HTTP or HTTPS server on demand.
+  </Card>
+  <Card title="Update" icon="cpu">
+    Low-level API used internally by the other two libraries. Use it when you need full control over the update source.
+  </Card>
+</CardGroup>
+
+<Warning>
+  OTA updates replace the running firmware. If the new firmware contains a bug that breaks Wi-Fi or OTA, you will need a serial connection to recover. Always test new firmware thoroughly before deploying OTA to production devices.
+</Warning>
+
+---
+
+## ArduinoOTA
+
+The `ArduinoOTA` library listens for firmware pushes from the Arduino IDE (**Sketch → Upload** when an OTA port is selected) or from the command-line `espota.py` tool. It uses mDNS to advertise the device on the local network.
+
+```arduino
+#include <ArduinoOTA.h>
+```
+
+### Setup
+
+<Steps>
+  <Step title="Connect to Wi-Fi">
+    ArduinoOTA requires an active Wi-Fi connection before `begin()` is called.
+
+    ```arduino
+    WiFi.mode(WIFI_STA);
+    WiFi.begin(ssid, password);
+    while (WiFi.waitForConnectResult() != WL_CONNECTED) {
+      delay(5000);
+      ESP.restart();
+    }
+    ```
+  </Step>
+  <Step title="Configure the OTA service">
+    All configuration calls are optional but should be made before `begin()`.
+
+    ```arduino
+    // ArduinoOTA.setPort(3232);           // default is 3232
+    // ArduinoOTA.setHostname("myesp32");  // default is esp3232-[MAC]
+    // ArduinoOTA.setPassword("admin");    // plain-text password
+    ```
+  </Step>
+  <Step title="Register callbacks">
+    Register handlers for the start, end, progress, and error events before calling `begin()`.
+
+    ```arduino
+    ArduinoOTA.onStart([]() {
+      String type = (ArduinoOTA.getCommand() == U_FLASH)
+                    ? "sketch" : "filesystem";
+      Serial.println("Start updating " + type);
+    });
+
+    ArduinoOTA.onEnd([]() {
+      Serial.println("\nEnd");
+    });
+
+    ArduinoOTA.onProgress([](unsigned int progress, unsigned int total) {
+      Serial.printf("Progress: %u%%\n", progress / (total / 100));
+    });
+
+    ArduinoOTA.onError([](ota_error_t error) {
+      if      (error == OTA_AUTH_ERROR)    Serial.println("Auth Failed");
+      else if (error == OTA_BEGIN_ERROR)   Serial.println("Begin Failed");
+      else if (error == OTA_CONNECT_ERROR) Serial.println("Connect Failed");
+      else if (error == OTA_RECEIVE_ERROR) Serial.println("Receive Failed");
+      else if (error == OTA_END_ERROR)     Serial.println("End Failed");
+    });
+    ```
+  </Step>
+  <Step title="Start the service">
+    ```arduino
+    ArduinoOTA.begin();
+    ```
+  </Step>
+  <Step title="Poll in loop()">
+    `handle()` must be called regularly so the library can process incoming OTA requests.
+
+    ```arduino
+    void loop() {
+      ArduinoOTA.handle();
+    }
+    ```
+  </Step>
+</Steps>
+
+### Full example
+
+```arduino
+#include <Arduino.h>
+#include <WiFi.h>
+#include <ESPmDNS.h>
+#include <NetworkUdp.h>
+#include <ArduinoOTA.h>
+
+const char *ssid     = "..........";
+const char *password = "..........";
+
+void setup() {
+  Serial.begin(115200);
+  WiFi.mode(WIFI_STA);
+  WiFi.begin(ssid, password);
+  while (WiFi.waitForConnectResult() != WL_CONNECTED) {
+    Serial.println("Connection Failed! Rebooting...");
+    delay(5000);
+    ESP.restart();
+  }
+
+  ArduinoOTA
+    .onStart([]() {
+      String type = (ArduinoOTA.getCommand() == U_FLASH)
+                    ? "sketch" : "filesystem";
+      Serial.println("Start updating " + type);
+    })
+    .onEnd([]() {
+      Serial.println("\nEnd");
+    })
+    .onProgress([](unsigned int progress, unsigned int total) {
+      Serial.printf("Progress: %u%%\n", progress / (total / 100));
+    })
+    .onError([](ota_error_t error) {
+      Serial.printf("Error[%u]: ", error);
+      if      (error == OTA_AUTH_ERROR)    Serial.println("Auth Failed");
+      else if (error == OTA_BEGIN_ERROR)   Serial.println("Begin Failed");
+      else if (error == OTA_CONNECT_ERROR) Serial.println("Connect Failed");
+      else if (error == OTA_RECEIVE_ERROR) Serial.println("Receive Failed");
+      else if (error == OTA_END_ERROR)     Serial.println("End Failed");
+    });
+
+  ArduinoOTA.begin();
+
+  Serial.println("Ready");
+  Serial.print("IP address: ");
+  Serial.println(WiFi.localIP());
+}
+
+void loop() {
+  ArduinoOTA.handle();
+}
+```
+
+### API reference
+
+```arduino
+// Configuration — call before begin()
+ArduinoOTAClass& setPort(uint16_t port)
+ArduinoOTAClass& setHostname(const char* hostname)
+ArduinoOTAClass& setPassword(const char* password)
+ArduinoOTAClass& setPasswordHash(const char* password)  // SHA-256 hex string
+ArduinoOTAClass& setRebootOnSuccess(bool reboot)        // default true
+ArduinoOTAClass& setMdnsEnabled(bool enabled)           // default true
+ArduinoOTAClass& setPartitionLabel(const char* label)
+
+// Callbacks
+ArduinoOTAClass& onStart(THandlerFunction fn)
+ArduinoOTAClass& onEnd(THandlerFunction fn)
+ArduinoOTAClass& onError(THandlerFunction_Error fn)     // fn receives ota_error_t
+ArduinoOTAClass& onProgress(THandlerFunction_Progress fn) // fn receives (unsigned int done, unsigned int total)
+
+// Lifecycle
+void begin()
+void handle()  // call in loop()
+void end()
+
+// Getters
+int     getCommand()   // U_FLASH or U_SPIFFS — valid inside onStart callback
+String  getHostname()
+```
+
+---
+
+## HTTPUpdate
+
+`HTTPUpdate` lets the device pull a firmware binary from an HTTP or HTTPS server and apply it. This is suited to deployments where devices need to check for and apply updates on a schedule.
+
+```arduino
+#include <HTTPUpdate.h>
+```
+
+### Basic HTTP update
+
+```arduino
+#include <Arduino.h>
+#include <WiFi.h>
+#include <WiFiMulti.h>
+#include <HTTPClient.h>
+#include <HTTPUpdate.h>
+
+WiFiMulti wifiMulti;
+
+void setup() {
+  Serial.begin(115200);
+  WiFi.mode(WIFI_STA);
+  wifiMulti.addAP("SSID", "PASSWORD");
+}
+
+void loop() {
+  if (wifiMulti.run() == WL_CONNECTED) {
+    NetworkClient client;
+
+    httpUpdate.onStart([]()              { Serial.println("Update started");  });
+    httpUpdate.onEnd([]()               { Serial.println("Update finished"); });
+    httpUpdate.onProgress([](int cur, int total) {
+      Serial.printf("Progress: %d / %d bytes\n", cur, total);
+    });
+    httpUpdate.onError([](int err) {
+      Serial.printf("Error %d\n", err);
+    });
+
+    t_httpUpdate_return ret =
+      httpUpdate.update(client, "http://your-server/firmware.bin");
+
+    switch (ret) {
+      case HTTP_UPDATE_FAILED:
+        Serial.printf("Update failed (%d): %s\n",
+          httpUpdate.getLastError(),
+          httpUpdate.getLastErrorString().c_str());
+        break;
+      case HTTP_UPDATE_NO_UPDATES:
+        Serial.println("No update available");
+        break;
+      case HTTP_UPDATE_OK:
+        Serial.println("Update succeeded");
+        break;
+    }
+  }
+}
+```
+
+### HTTPS update
+
+Use `NetworkClientSecure` and supply the server's root CA certificate to validate the TLS connection.
+
+```arduino
+#include <Arduino.h>
+#include <WiFi.h>
+#include <WiFiMulti.h>
+#include <HTTPClient.h>
+#include <HTTPUpdate.h>
+#include <time.h>
+
+WiFiMulti wifiMulti;
+
+const char *rootCACertificate =
+  "-----BEGIN CERTIFICATE-----\n"
+  "... (PEM-encoded root CA) ...\n"
+  "-----END CERTIFICATE-----\n";
+
+void setClock() {
+  configTime(0, 0, "pool.ntp.org", "time.nist.gov");
+  time_t now = time(nullptr);
+  while (now < 8 * 3600 * 2) {
+    delay(500);
+    now = time(nullptr);
+  }
+}
+
+void loop() {
+  if (wifiMulti.run() == WL_CONNECTED) {
+    setClock();  // NTP sync required for TLS certificate validation
+
+    NetworkClientSecure client;
+    client.setCACert(rootCACertificate);
+    client.setTimeout(12000);
+
+    t_httpUpdate_return ret =
+      httpUpdate.update(client, "https://your-server/firmware.bin");
+
+    switch (ret) {
+      case HTTP_UPDATE_FAILED:
+        Serial.printf("Update failed (%d): %s\n",
+          httpUpdate.getLastError(),
+          httpUpdate.getLastErrorString().c_str());
+        break;
+      case HTTP_UPDATE_NO_UPDATES:
+        Serial.println("No update available");
+        break;
+      case HTTP_UPDATE_OK:
+        Serial.println("Update succeeded");
+        break;
+    }
+  }
+}
+```
+
+<Warning>
+  For HTTPS updates, set the system clock via NTP before connecting. TLS certificate validation will fail if the device clock is wrong.
+</Warning>
+
+### Updating a file system partition
+
+`HTTPUpdate` can also replace the file system partition in addition to (or instead of) the firmware.
+
+```arduino
+NetworkClient client;
+
+// Update SPIFFS partition from a binary image
+t_httpUpdate_return ret =
+  httpUpdate.updateSpiffs(client, "http://your-server/spiffs.bin");
+
+// Or update LittleFS
+ret = httpUpdate.updateLittlefs(client, "http://your-server/littlefs.bin");
+
+// Or update FAT
+ret = httpUpdate.updateFatfs(client, "http://your-server/fatfs.bin");
+```
+
+### API reference
+
+```arduino
+// Firmware update
+t_httpUpdate_return update(NetworkClient& client, const String& url,
+                           const String& currentVersion = "",
+                           HTTPUpdateRequestCB requestCB = NULL)
+
+t_httpUpdate_return update(NetworkClient& client, const String& host,
+                           uint16_t port, const String& uri = "/",
+                           const String& currentVersion = "",
+                           HTTPUpdateRequestCB requestCB = NULL)
+
+t_httpUpdate_return update(HTTPClient& httpClient,
+                           const String& currentVersion = "",
+                           HTTPUpdateRequestCB requestCB = NULL)
+
+// File system updates
+t_httpUpdate_return updateSpiffs(NetworkClient& client, const String& url, ...)
+t_httpUpdate_return updateLittlefs(NetworkClient& client, const String& url, ...)
+t_httpUpdate_return updateFatfs(NetworkClient& client, const String& url, ...)
+t_httpUpdate_return updateFs(NetworkClient& client, const String& url, ...)
+
+// Configuration
+void rebootOnUpdate(bool reboot)           // default true
+void setFollowRedirects(followRedirects_t follow)
+void setLedPin(int ledPin = -1, uint8_t ledOn = HIGH)
+void setMD5sum(const String& md5Sum)
+void setAuthorization(const String& user, const String& password)
+void setAuthorization(const String& auth)  // pre-encoded Base64 auth string
+
+// Callbacks
+void onStart(HTTPUpdateStartCB cb)
+void onEnd(HTTPUpdateEndCB cb)
+void onError(HTTPUpdateErrorCB cb)         // cb receives int error code
+void onProgress(HTTPUpdateProgressCB cb)   // cb receives (int current, int total)
+
+// Status
+int    getLastError()
+String getLastErrorString()
+```
+
+#### Return values
+
+| Value | Meaning |
+| --- | --- |
+| `HTTP_UPDATE_OK` | Firmware written and device rebooting (if `rebootOnUpdate` is `true`) |
+| `HTTP_UPDATE_NO_UPDATES` | Server responded but no new firmware was indicated |
+| `HTTP_UPDATE_FAILED` | Update failed; call `getLastError()` / `getLastErrorString()` for details |
+
+#### Error codes
+
+| Code | Constant | Description |
+| --- | --- | --- |
+| -100 | `HTTP_UE_TOO_LESS_SPACE` | Not enough flash space for the image |
+| -101 | `HTTP_UE_SERVER_NOT_REPORT_SIZE` | Server did not return `Content-Length` |
+| -102 | `HTTP_UE_SERVER_FILE_NOT_FOUND` | Server returned 404 |
+| -103 | `HTTP_UE_SERVER_FORBIDDEN` | Server returned 403 |
+| -104 | `HTTP_UE_SERVER_WRONG_HTTP_CODE` | Unexpected HTTP status code |
+| -105 | `HTTP_UE_SERVER_FAULTY_MD5` | MD5 mismatch |
+| -106 | `HTTP_UE_BIN_VERIFY_HEADER_FAILED` | Binary header validation failed |
+| -107 | `HTTP_UE_BIN_FOR_WRONG_FLASH` | Binary compiled for a different flash size |
+| -108 | `HTTP_UE_NO_PARTITION` | No suitable OTA partition found |
+
+---
+
+## Update (low-level)
+
+The `Update` class is the underlying engine used by both `ArduinoOTA` and `HTTPUpdate`. Use it directly when you need to source firmware from a custom transport (serial, Bluetooth, a local file, etc.).
+
+```arduino
+#include <Update.h>
+```
+
+### API reference
+
+```arduino
+// Prepare an update of `size` bytes targeting `command` partition
+bool begin(size_t size = UPDATE_SIZE_UNKNOWN, int command = U_FLASH,
+           int ledPin = -1, uint8_t ledOn = LOW, const char* label = NULL)
+
+// Write a buffer of bytes to the update partition
+size_t write(uint8_t* data, size_t len)
+
+// Write all remaining bytes from a Stream
+size_t writeStream(Stream& data)
+
+// Finalize and activate the new partition
+bool end(bool evenIfRemaining = false)
+
+// Abort the current update
+void abort()
+
+// Progress and state
+bool   isRunning()
+bool   isFinished()
+size_t size()
+size_t progress()
+size_t remaining()
+
+// Error handling
+bool        hasError()
+uint8_t     getError()
+void        clearError()
+void        printError(Print& out)
+const char* errorString()
+
+// MD5 integrity check
+bool   setMD5(const char* expected_md5)
+String md5String()
+
+// Rollback
+bool canRollBack()
+bool rollBack()
+
+// Progress callback
+UpdateClass& onProgress(THandlerFunction_Progress fn)  // fn receives (size_t done, size_t total)
+```
+
+#### `command` constants
+
+| Constant | Value | Description |
+| --- | --- | --- |
+| `U_FLASH` | 0 | Update the application firmware (OTA partition) |
+| `U_SPIFFS` | 101 | Update the SPIFFS file system partition |
+| `U_FATFS` | 102 | Update the FAT file system partition |
+| `U_LITTLEFS` | 103 | Update the LittleFS file system partition |
+
+#### Error codes
+
+| Constant | Description |
+| --- | --- |
+| `UPDATE_ERROR_OK` | No error |
+| `UPDATE_ERROR_WRITE` | Flash write failed |
+| `UPDATE_ERROR_ERASE` | Flash erase failed |
+| `UPDATE_ERROR_READ` | Flash read failed |
+| `UPDATE_ERROR_SPACE` | Not enough space |
+| `UPDATE_ERROR_SIZE` | Invalid size argument |
+| `UPDATE_ERROR_STREAM` | Stream read timeout |
+| `UPDATE_ERROR_MD5` | MD5 checksum mismatch |
+| `UPDATE_ERROR_MAGIC_BYTE` | Binary header invalid |
+| `UPDATE_ERROR_ACTIVATE` | Partition activation failed |
+| `UPDATE_ERROR_NO_PARTITION` | No OTA partition found |
+| `UPDATE_ERROR_ABORT` | Update was aborted |
+
+### Example: updating from a Stream
+
+```arduino
+#include <Update.h>
+
+// Assumes `stream` is a valid Stream (e.g., a File or WiFiClient)
+// and `contentLength` is the size of the incoming firmware image.
+void applyUpdate(Stream& stream, size_t contentLength) {
+  if (!Update.begin(contentLength, U_FLASH)) {
+    Serial.print("Update.begin failed: ");
+    Update.printError(Serial);
+    return;
+  }
+
+  Update.onProgress([](size_t done, size_t total) {
+    Serial.printf("Progress: %u / %u bytes\n", done, total);
+  });
+
+  size_t written = Update.writeStream(stream);
+  if (written != contentLength) {
+    Serial.printf("Only %u of %u bytes written\n", written, contentLength);
+  }
+
+  if (!Update.end()) {
+    Serial.print("Update.end failed: ");
+    Update.printError(Serial);
+    return;
+  }
+
+  if (Update.isFinished()) {
+    Serial.println("Update complete. Rebooting...");
+    ESP.restart();
+  }
+}
+```
+
+---
+
+## Security considerations
+
+<Warning>
+  OTA updates delivered without authentication or integrity checks allow any device on the same network to flash arbitrary firmware. Apply at least one of the mitigations below for any production deployment.
+</Warning>
+
+- **Password-protect ArduinoOTA** — call `ArduinoOTA.setPassword()` or `setPasswordHash()`. The hash is SHA-256 of the plain-text password.
+- **Use HTTPS for HTTPUpdate** — always prefer `NetworkClientSecure` with a pinned root CA certificate so the download cannot be intercepted or tampered with.
+- **Verify MD5** — call `httpUpdate.setMD5sum()` or `Update.setMD5()` with the expected digest of the firmware binary.
+- **Use signed OTA** — the `ArduinoOTA` library supports the `UPDATE_SIGN` build flag which enables RSA or ECDSA signature verification. See the `SignedOTA` example for details.
+- **Partition scheme** — ensure your partition table includes two OTA app partitions (`ota_0` and `ota_1`) so the bootloader can fall back to the previous firmware if the new one fails to boot.

@@ -1,0 +1,391 @@
+---
+title: "Zigbee"
+description: "Create Zigbee 3.0 devices — lights, sensors, switches, and more — using ESP32-C6 or ESP32-H2."
+---
+
+Zigbee is a low-power, low-data-rate mesh wireless protocol widely used in smart home and industrial IoT applications. Devices form self-healing mesh networks with three possible roles: Coordinator, Router, and End Device. The Arduino Zigbee library is built on the [ESP-ZIGBEE-SDK](https://github.com/espressif/esp-zigbee-sdk) and exposes a high-level, Arduino-style API.
+
+<Note>
+  Zigbee requires a chip with an IEEE 802.15.4 radio. Only **ESP32-C6** and **ESP32-H2** are supported. Before uploading, select the correct **Zigbee mode** and **Partition Scheme** in the Arduino IDE Tools menu (see [Arduino IDE setup](#arduino-ide-setup) below).
+</Note>
+
+## Network topology
+
+```
+┌─────────────────┐       ┌─────────────────┐       ┌─────────────────┐
+│   Coordinator   │◄─────►│     Router      │◄─────►│     Router      │
+│   (Gateway)     │       │   (Repeater)    │       │  (Thermostat)   │
+└─────────────────┘       └─────────────────┘       └─────────────────┘
+        │                          │                         │
+        │                          ▼                         │
+        │                 ┌─────────────────┐                │
+        │                 │   End Device    │                │
+        │                 │    (Sensor)     │                │
+        └─────────────────┘─────────────────┘────────────────┘
+```
+
+**Device roles:**
+
+- **Coordinator** — forms and manages the network, stores network information. One per network.
+- **Router** — extends network range and routes messages. Use for mains-powered devices (lights, switches, thermostats).
+- **End Device** — can sleep for extended periods. Use for battery-powered sensors.
+
+## Arduino IDE setup
+
+The Zigbee mode and partition scheme must match the device role:
+
+| Role | Zigbee mode | Partition scheme |
+|---|---|---|
+| Coordinator / Router | `Zigbee ZCZR (coordinator/router)` | `Zigbee ZCZR xMB with spiffs` |
+| End Device | `Zigbee ED (end device)` | `Zigbee xMB with spiffs` |
+
+Select these under **Tools > Zigbee mode** and **Tools > Partition Scheme** respectively, where `x` matches your flash size.
+
+## Library structure
+
+- **`ZigbeeCore`** (`Zigbee`) — singleton managing the network, roles, endpoints, and OTA.
+- **`ZigbeeEP`** — base class for all endpoints, providing device info, binding, power management, and time sync.
+- **Specific endpoint classes** — one per device type, inheriting from `ZigbeeEP`.
+
+## ZigbeeCore API
+
+Access the singleton as `Zigbee`.
+
+### Network initialization
+
+```arduino
+bool begin(zigbee_role_t role = ZIGBEE_END_DEVICE, bool erase_nvs = false);
+```
+
+Available roles: `ZIGBEE_COORDINATOR`, `ZIGBEE_ROUTER`, `ZIGBEE_END_DEVICE`.
+
+Pass `erase_nvs = true` to clear stored network credentials and start fresh.
+
+### Network status
+
+| Method | Description |
+|---|---|
+| `Zigbee.started()` | Returns `true` if the Zigbee stack is running. |
+| `Zigbee.connected()` | Returns `true` if the device is joined to a network. |
+| `Zigbee.getRole()` | Returns the current role (`ZIGBEE_COORDINATOR`, `ZIGBEE_ROUTER`, `ZIGBEE_END_DEVICE`). |
+
+### Endpoint management
+
+```arduino
+bool addEndpoint(ZigbeeEP *ep);
+```
+
+Add all endpoints before calling `Zigbee.begin()`.
+
+### Network configuration
+
+| Method | Description |
+|---|---|
+| `setPrimaryChannelMask(mask)` | Sets channels to scan. Default: all channels 11–26 (`0x07FFF800`). |
+| `setScanDuration(duration)` | Scan duration 1–4 (1 = fastest). |
+| `setTimeout(timeout)` | Network operation timeout in ms (default: 30000). |
+| `setRxOnWhenIdle(bool)` | Keep receiver on when idle (`false` enables sleep for end devices). |
+
+### Network management (Coordinator only)
+
+| Method | Description |
+|---|---|
+| `openNetwork(time)` | Opens network for joining for `time` seconds. |
+| `closeNetwork()` | Closes network to new devices. |
+| `setRebootOpenNetwork(time)` | Opens network for `time` seconds after each reboot. |
+
+### Network discovery
+
+```arduino
+void scanNetworks(uint32_t channel_mask, uint8_t scan_duration);
+int16_t scanComplete();   // -2: failed, -1: running, 0: none found, >0: count
+zigbee_scan_result_t *getScanResult();
+void scanDelete();
+```
+
+### Utilities
+
+```arduino
+void factoryReset(bool restart = true);  // clears all network settings
+void setDebugMode(bool debug);           // enable verbose output
+void start();                            // restart after stop()
+void stop();                             // stop the stack (free radio)
+static const char *formatIEEEAddress(const esp_zb_ieee_addr_t addr);
+static const char *formatShortAddress(uint16_t addr);
+```
+
+## ZigbeeEP base class API
+
+All endpoint classes inherit these methods.
+
+### Device information
+
+```arduino
+bool setManufacturerAndModel(const char *name, const char *model);
+void setVersion(uint8_t version);        // must call before Zigbee.begin()
+void setHardwareVersion(uint8_t version); // must call before Zigbee.begin()
+uint8_t getEndpoint();
+```
+
+### Binding management
+
+```arduino
+bool bound();
+std::vector<esp_zb_binding_info_t> getBoundDevices();
+void printBoundDevices(Print &print = Serial);
+void allowMultipleBinding(bool bind);
+void setManualBinding(bool bind);  // use with ZHA / Z2M manual binding
+void clearBoundDevices();
+```
+
+### Power management
+
+```arduino
+bool setPowerSource(uint8_t source, uint8_t percentage = 0xff, uint8_t voltage = 0xff);
+bool setBatteryPercentage(uint8_t percentage);
+bool setBatteryVoltage(uint8_t voltage);  // in 100 mV units (e.g. 35 = 3.5 V)
+bool reportBatteryPercentage();
+```
+
+Power source constants: `ZB_POWER_SOURCE_MAINS`, `ZB_POWER_SOURCE_BATTERY`.
+
+### Time synchronization
+
+```arduino
+bool addTimeCluster(tm time = {}, int32_t gmt_offset = 0);
+bool setTime(tm time);
+bool setTimezone(int32_t gmt_offset);
+struct tm getTime(uint8_t endpoint = 1, int32_t short_addr = 0x0000, ...);
+int32_t getTimezone(uint8_t endpoint = 1, int32_t short_addr = 0x0000, ...);
+```
+
+### OTA support
+
+```arduino
+bool addOTAClient(uint32_t file_version, uint32_t downloaded_file_ver,
+                  uint16_t hw_version, uint16_t manufacturer = 0x1001,
+                  uint16_t image_type = 0x1011, uint8_t max_data_size = 223);
+void requestOTAUpdate();
+```
+
+### Event handling
+
+```arduino
+void onIdentify(void (*callback)(uint16_t));  // called with identify time in seconds
+void onDefaultResponse(void (*callback)(zb_cmd_type_t resp_to_cmd,
+                                        esp_zb_zcl_status_t status));
+```
+
+## Endpoint types
+
+<CardGroup cols={2}>
+  <Card title="Lighting" icon="lightbulb">
+    `ZigbeeLight` · `ZigbeeDimmableLight` · `ZigbeeColorDimmableLight`
+  </Card>
+  <Card title="Switches" icon="toggle-on">
+    `ZigbeeSwitch` · `ZigbeeColorDimmerSwitch` · `ZigbeePowerOutlet`
+  </Card>
+  <Card title="Sensors" icon="gauge">
+    `ZigbeeTempSensor` · `ZigbeeOccupancySensor` · `ZigbeeContactSwitch` · `ZigbeeIlluminanceSensor` · `ZigbeePressureSensor` · `ZigbeeFlowSensor` · `ZigbeeCarbonDioxideSensor` · `ZigbeePM25Sensor` · `ZigbeeWindSpeedSensor` · `ZigbeeVibrationSensor`
+  </Card>
+  <Card title="Other" icon="grid-2">
+    `ZigbeeThermostat` · `ZigbeeFanControl` · `ZigbeeWindowCovering` · `ZigbeeGateway` · `ZigbeeRangeExtender` · `ZigbeeAnalog` · `ZigbeeBinary` · `ZigbeeMultistate` · `ZigbeeElectricalMeasurement` · `ZigbeeDoorWindowHandle`
+  </Card>
+</CardGroup>
+
+### ZigbeeLight
+
+```arduino
+ZigbeeLight(uint8_t endpoint);
+
+bool setLight(bool state);
+bool getLightState();
+void restoreLight();
+void onLightChange(void (*callback)(bool));
+```
+
+### ZigbeeTempSensor
+
+```arduino
+ZigbeeTempSensor(uint8_t endpoint);
+
+bool setTemperature(float value);         // degrees Celsius
+bool setMinMaxValue(float min, float max);
+bool setDefaultValue(float defaultValue); // must call before Zigbee.begin()
+bool setTolerance(float tolerance);
+bool setReporting(uint16_t min_interval, uint16_t max_interval, float delta);
+bool reportTemperature();
+
+// Optional humidity
+void addHumiditySensor(float min, float max, float tolerance);
+bool setHumidity(float value);
+bool setHumidityReporting(uint16_t min_interval, uint16_t max_interval, float delta);
+bool reportHumidity();
+bool report();  // reports both temperature and humidity
+```
+
+## Example: on/off light (End Device)
+
+<Tabs>
+  <Tab title="On/Off light">
+    ```arduino
+    #include <Arduino.h>
+    #ifndef ZIGBEE_MODE_ED
+    #error "Zigbee end device mode is not selected in Tools->Zigbee mode"
+    #endif
+    #include "Zigbee.h"
+
+    #define ZIGBEE_LIGHT_ENDPOINT 10
+    uint8_t led = RGB_BUILTIN;
+    uint8_t button = BOOT_PIN;
+
+    ZigbeeLight zbLight = ZigbeeLight(ZIGBEE_LIGHT_ENDPOINT);
+
+    void setLED(bool value) {
+      digitalWrite(led, value);
+    }
+
+    void setup() {
+      Serial.begin(115200);
+      pinMode(led, OUTPUT);
+      digitalWrite(led, LOW);
+      pinMode(button, INPUT_PULLUP);
+
+      zbLight.setManufacturerAndModel("Espressif", "ZBLightBulb");
+      zbLight.onLightChange(setLED);
+
+      Zigbee.addEndpoint(&zbLight);
+
+      if (!Zigbee.begin()) {
+        Serial.println("Zigbee failed to start! Rebooting...");
+        ESP.restart();
+      }
+      Serial.println("Connecting to network");
+      while (!Zigbee.connected()) {
+        Serial.print(".");
+        delay(100);
+      }
+      Serial.println();
+    }
+
+    void loop() {
+      if (digitalRead(button) == LOW) {
+        delay(100);
+        int startTime = millis();
+        while (digitalRead(button) == LOW) {
+          delay(50);
+          if ((millis() - startTime) > 3000) {
+            Serial.println("Resetting Zigbee to factory...");
+            delay(1000);
+            Zigbee.factoryReset();
+          }
+        }
+        zbLight.setLight(!zbLight.getLightState());
+      }
+      delay(100);
+    }
+    ```
+  </Tab>
+  <Tab title="Temperature sensor">
+    ```arduino
+    #include <Arduino.h>
+    #ifndef ZIGBEE_MODE_ED
+    #error "Zigbee end device mode is not selected in Tools->Zigbee mode"
+    #endif
+    #include "Zigbee.h"
+
+    #define TEMP_SENSOR_ENDPOINT_NUMBER 10
+    uint8_t button = BOOT_PIN;
+
+    ZigbeeTempSensor zbTempSensor = ZigbeeTempSensor(TEMP_SENSOR_ENDPOINT_NUMBER);
+
+    static void temp_sensor_value_update(void *arg) {
+      for (;;) {
+        float tsens_value = temperatureRead();
+        Serial.printf("Temperature: %.2f°C\r\n", tsens_value);
+        zbTempSensor.setTemperature(tsens_value);
+        delay(1000);
+      }
+    }
+
+    void setup() {
+      Serial.begin(115200);
+      pinMode(button, INPUT_PULLUP);
+
+      zbTempSensor.setManufacturerAndModel("Espressif", "ZigbeeTempSensor");
+      zbTempSensor.setMinMaxValue(10, 50);
+      zbTempSensor.setDefaultValue(10.0);
+      zbTempSensor.setTolerance(1);
+      zbTempSensor.addTimeCluster();
+
+      Zigbee.addEndpoint(&zbTempSensor);
+
+      if (!Zigbee.begin()) {
+        Serial.println("Zigbee failed to start! Rebooting...");
+        ESP.restart();
+      }
+      while (!Zigbee.connected()) {
+        Serial.print(".");
+        delay(100);
+      }
+      Serial.println();
+
+      // set reporting: report when temp changes by 1°C, or every 10s max
+      zbTempSensor.setReporting(1, 0, 1);
+
+      xTaskCreate(temp_sensor_value_update, "temp_sensor_update",
+                  2048, NULL, 10, NULL);
+    }
+
+    void loop() {
+      if (digitalRead(button) == LOW) {
+        delay(100);
+        int startTime = millis();
+        while (digitalRead(button) == LOW) {
+          delay(50);
+          if ((millis() - startTime) > 3000) {
+            Serial.println("Resetting Zigbee to factory...");
+            delay(1000);
+            Zigbee.factoryReset();
+          }
+        }
+        zbTempSensor.reportTemperature();
+      }
+      delay(100);
+    }
+    ```
+  </Tab>
+</Tabs>
+
+## Troubleshooting
+
+<AccordionGroup>
+  <Accordion title="Device won't join network">
+    - Ensure the coordinator is in pairing/open mode.
+    - Verify the device role and Zigbee mode in Arduino IDE Tools match.
+    - Check that the channel mask includes the coordinator's channel.
+  </Accordion>
+  <Accordion title="Binding issues">
+    - Confirm both devices support the required clusters.
+    - If using ZHA or Z2M, call `zbEndpoint.setManualBinding(true)` before `Zigbee.begin()`.
+    - Ensure devices are on the same network and within range.
+  </Accordion>
+  <Accordion title="Battery-powered devices not working">
+    - Call `setRxOnWhenIdle(false)` on the `Zigbee` object to allow sleep.
+    - Check that the parent (router/coordinator) is always powered.
+    - Verify `ZB_POWER_SOURCE_BATTERY` is set via `setPowerSource()`.
+  </Accordion>
+  <Accordion title="Factory reset">
+    ```arduino
+    Zigbee.factoryReset(true);  // true = restart after reset
+    ```
+  </Accordion>
+  <Accordion title="Debug output">
+    Call before `Zigbee.begin()` and select a Zigbee mode with the `debug` suffix:
+
+    ```arduino
+    Zigbee.setDebugMode(true);
+    Zigbee.begin();
+    ```
+  </Accordion>
+</AccordionGroup>

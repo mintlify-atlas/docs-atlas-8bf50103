@@ -1,0 +1,161 @@
+---
+title: "Tutorial: BLE scanner"
+description: "Scan for nearby Bluetooth Low Energy devices with the ESP32. Uses BLEDevice, BLEScan, and a callback to print advertisement data to Serial."
+---
+
+## Introduction
+
+The ESP32 includes a Bluetooth Low Energy (BLE) radio that can act as a central (client), a peripheral (server), or a simple scanner. This tutorial uses the scanner role to discover nearby BLE devices and print their advertisement packets to the Serial Monitor.
+
+By the end of this tutorial you will understand:
+
+- How to initialize the BLE stack with `BLEDevice::init()`
+- How to create and configure a `BLEScan` object
+- How to use a callback class to process each advertisement as it arrives
+- How to read the total device count after a scan completes
+
+## What you need
+
+- An ESP32 development board
+- A USB cable
+- At least one nearby BLE device (a smartphone, fitness tracker, smart speaker, or another ESP32 running a BLE server sketch)
+
+<Note>
+BLE and classic Bluetooth (BR/EDR) are separate radios on the ESP32. This tutorial uses BLE only. Classic Bluetooth devices (most keyboards, mice, and speakers using A2DP) will not appear in a BLE scan.
+</Note>
+
+## The sketch
+
+The code below is the `Scan` example from the arduino-esp32 BLE library. It runs an active scan every five seconds and prints each discovered device as soon as it is found, then prints the total count at the end of the scan window.
+
+```arduino ble-scanner.ino
+#include <Arduino.h>
+#include <BLEDevice.h>
+#include <BLEUtils.h>
+#include <BLEScan.h>
+#include <BLEAdvertisedDevice.h>
+
+int scanTime = 5;       // scan duration in seconds
+BLEScan *pBLEScan;      // pointer to the BLEScan object
+
+// Callback class — onResult() is called once for each device found during a scan.
+class MyAdvertisedDeviceCallbacks : public BLEAdvertisedDeviceCallbacks {
+  void onResult(BLEAdvertisedDevice advertisedDevice) {
+    Serial.printf("Advertised Device: %s \n", advertisedDevice.toString().c_str());
+  }
+};
+
+void setup() {
+  Serial.begin(115200);
+  Serial.println("Scanning...");
+
+  // Initialize the BLE stack. Pass an empty string to use the default device name.
+  BLEDevice::init("");
+
+  // Obtain a pointer to the global BLEScan object.
+  pBLEScan = BLEDevice::getScan();
+
+  // Register the callback so onResult() fires for each advertisement received.
+  pBLEScan->setAdvertisedDeviceCallbacks(new MyAdvertisedDeviceCallbacks());
+
+  // Active scan: the scanner sends scan-request packets to get more data
+  // (e.g., complete device names) from devices that support it.
+  // Uses slightly more power than a passive scan.
+  pBLEScan->setActiveScan(true);
+
+  // Scan interval and window are in units of 0.625 ms.
+  // interval = 100 × 0.625 ms = 62.5 ms between the start of successive scan windows.
+  // window  =  99 × 0.625 ms ≈ 61.9 ms actually listening within each interval.
+  // A window close to the interval value keeps the radio listening almost continuously.
+  pBLEScan->setInterval(100);
+  pBLEScan->setWindow(99);
+}
+
+void loop() {
+  // Start a blocking scan that lasts scanTime seconds.
+  // The second argument (false) means do not continue scanning after the callback returns.
+  BLEScanResults *foundDevices = pBLEScan->start(scanTime, false);
+
+  Serial.print("Devices found: ");
+  Serial.println(foundDevices->getCount());
+  Serial.println("Scan done!");
+
+  // Free the scan result buffer before the next scan.
+  pBLEScan->clearResults();
+
+  delay(2000);   // wait 2 seconds before scanning again
+}
+```
+
+### Code breakdown
+
+**`BLEDevice::init("")`**  
+Initialises the BLE stack and registers the device with the Bluetooth controller. The string argument sets the local device name advertised to other BLE centrals. Passing an empty string leaves the name unset; the device will still scan successfully.
+
+**`BLEDevice::getScan()`**  
+Returns a pointer to the singleton `BLEScan` object managed by the BLE stack. You configure and start scans through this object.
+
+**`setAdvertisedDeviceCallbacks(new MyAdvertisedDeviceCallbacks())`**  
+Registers your callback object. The BLE stack calls `onResult()` each time an advertisement packet is received from a new device during the scan window. `BLEAdvertisedDevice::toString()` returns a human-readable summary that includes the device address, RSSI, name (if present), and service UUIDs (if advertised).
+
+**`setActiveScan(true)`**  
+Switches the scanner to active mode. In active mode the ESP32 sends BLE scan-request packets to elicit scan-response packets from peripherals, which often contain additional data like the complete device name. Passive scanning (`false`) only receives the initial advertisement without sending any packets.
+
+**`setInterval(100)` and `setWindow(99)`**  
+Control how often and how long the radio listens. The values are multiples of 0.625 ms. Keeping the window close to the interval (99 vs 100) means the radio is almost always listening, which finds more devices but uses more power.
+
+**`pBLEScan->start(scanTime, false)`**  
+Starts a scan that lasts `scanTime` seconds. The call blocks until the scan completes and then returns a `BLEScanResults` pointer. Calling `getCount()` on the result gives the number of unique devices discovered.
+
+**`pBLEScan->clearResults()`**  
+Frees the memory used by the scan result list. Always call this before starting the next scan, otherwise the list grows without bound.
+
+<Tip>
+Increase `scanTime` to find more devices, especially in environments with sparse BLE traffic. A 10-second scan is a good starting point for thorough discovery.
+</Tip>
+
+## Steps
+
+<Steps>
+  <Step title="Upload the sketch">
+    Open the Arduino IDE, create a new sketch, paste the code above, select your ESP32 board and port, and click **Upload**.
+  </Step>
+
+  <Step title="Open the Serial Monitor">
+    Go to **Tools → Serial Monitor** and set the baud rate to **115200**.
+  </Step>
+
+  <Step title="Enable BLE on nearby devices">
+    Make sure at least one BLE device is powered on and advertising nearby. Most smartphones advertise BLE by default when Bluetooth is enabled.
+  </Step>
+
+  <Step title="Observe the scan output">
+    Each time a device is found during the scan, its advertisement data is printed immediately via the `onResult()` callback. After `scanTime` seconds the sketch prints the total device count, waits two seconds, then scans again.
+  </Step>
+</Steps>
+
+## Expected output
+
+```
+Scanning...
+Advertised Device: Name: , Address: aa:bb:cc:dd:ee:ff, manufacturer data: 4c0010...
+Advertised Device: Name: My Phone, Address: 11:22:33:44:55:66, rssi: -62, serviceUUID: 0x180f
+Advertised Device: Name: , Address: 77:88:99:aa:bb:cc, rssi: -78
+Devices found: 3
+Scan done!
+Advertised Device: Name: My Phone, Address: 11:22:33:44:55:66, rssi: -65, serviceUUID: 0x180f
+...
+```
+
+The RSSI (received signal strength indicator) is expressed in dBm. A value closer to 0 (e.g., -40) indicates a stronger signal than a value further from 0 (e.g., -90).
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="Wi-Fi connection" href="/tutorials/wifi-connection" icon="wifi">
+    Connect to a WPA2 network and make a TCP request over Wi-Fi.
+  </Card>
+  <Card title="OTA update" href="/tutorials/ota-update" icon="arrow-up-from-bracket">
+    Upload new firmware wirelessly over Wi-Fi using ArduinoOTA.
+  </Card>
+</CardGroup>

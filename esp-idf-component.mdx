@@ -1,0 +1,280 @@
+---
+title: "Arduino as an ESP-IDF component"
+description: "Use the Arduino framework inside an ESP-IDF project for full ESP-IDF flexibility."
+---
+
+You can use the Arduino framework as a component within an ESP-IDF project. This gives you access to Arduino libraries and APIs while retaining the full flexibility of ESP-IDF — including its build system, component manager, and configuration tools.
+
+<Note>
+  This method is recommended for advanced users. For a simpler setup, see [Installing Arduino ESP32](/installing) using the Boards Manager.
+</Note>
+
+<Warning>
+  The Arduino ESP32 core version must be compatible with the ESP-IDF version you have installed. Check the [release notes](https://github.com/espressif/arduino-esp32/releases) for the specific ESP-IDF version required by your target Arduino ESP32 release.
+</Warning>
+
+## Prerequisites
+
+You must have ESP-IDF installed before proceeding. Follow the [ESP-IDF Get Started guide](https://docs.espressif.com/projects/esp-idf/en/latest/esp32/get-started/index.html#installation-step-by-step) for your operating system.
+
+## Installation
+
+<Tabs>
+  <Tab title="IDF Component Manager (recommended)">
+
+The IDF Component Manager automatically clones the Arduino repository and its submodules, and resolves dependencies via the [ESP Component Registry](https://components.espressif.com/components/espressif/arduino-esp32).
+
+<Steps>
+  <Step title="Add the Arduino component to your project">
+    Run the following command inside your ESP-IDF project directory:
+
+    ```bash
+    idf.py add-dependency "espressif/arduino-esp32"
+    ```
+
+    This adds the latest stable version of the Arduino component as a dependency.
+  </Step>
+  <Step title="Run menuconfig">
+    Configure your project settings:
+
+    ```bash
+    idf.py menuconfig
+    ```
+
+    Navigate to **Arduino Configuration** and choose one of:
+
+    - **Turn off** `Autostart Arduino setup and loop on boot` — if you want to use `app_main()` and call `initArduino()` manually.
+    - **Turn on** `Autostart Arduino setup and loop on boot` — if you want to use the standard `setup()` and `loop()` functions.
+  </Step>
+  <Step title="Rename your main source file">
+    Arduino libraries use C++ features, so rename your entry point file:
+
+    - Rename `main/main.c` to `main/main.cpp`
+    - In `main/CMakeLists.txt`, update the reference from `main.c` to `main.cpp`
+  </Step>
+  <Step title="Write your application code">
+    See the [application code examples](#writing-application-code) below for both `setup()`/`loop()` and `app_main()` patterns.
+  </Step>
+  <Step title="Build, flash, and monitor">
+    ```bash
+    idf.py -p <your-board-serial-port> flash monitor
+    ```
+
+    - Some boards require a button combo to enter flash mode: press and hold **Boot**, then press and release **RST**, then release **Boot**.
+    - After a successful flash, you may need to press **RST** again.
+    - To exit the serial monitor, press `Ctrl` + `]`.
+  </Step>
+</Steps>
+
+You can also start a new project directly from the Arduino hello world template:
+
+```bash
+idf.py create-project-from-example "espressif/arduino-esp32:hello_world"
+```
+
+  </Tab>
+  <Tab title="Manual installation">
+
+<Steps>
+  <Step title="Create or open an ESP-IDF project">
+    Start from a blank project or use a sample from `$IDF_PATH/examples/get-started/sample_project`.
+  </Step>
+  <Step title="Clone the Arduino repository into your project components">
+    ```bash
+    mkdir -p components && \
+    cd components && \
+    git clone https://github.com/espressif/arduino-esp32.git arduino && \
+    cd arduino && \
+    git submodule update --init --recursive && \
+    cd ../..
+    ```
+
+    <Note>
+      If you use Arduino with ESP-IDF frequently across multiple projects, you can place the `arduino` folder in your global ESP-IDF components directory instead.
+    </Note>
+  </Step>
+  <Step title="Run menuconfig">
+    ```bash
+    idf.py menuconfig
+    ```
+
+    Navigate to **Arduino Configuration** and configure the autostart option as described in the IDF Component Manager tab.
+  </Step>
+  <Step title="Rename your main source file">
+    - Rename `main/main.c` to `main/main.cpp`
+    - Update `main/CMakeLists.txt` to reference `main.cpp`
+  </Step>
+  <Step title="Build, flash, and monitor">
+    ```bash
+    idf.py -p <your-board-serial-port> flash monitor
+    ```
+  </Step>
+</Steps>
+
+### USB HID support for ESP32-S2 and ESP32-S3
+
+If you are targeting an ESP32-S2 or ESP32-S3 and need to use USB HID classes (`USBHID`, `USBHIDKeyboard`, `USBHIDMouse`, etc.), clone the TinyUSB library alongside the lib builder:
+
+```bash
+git clone https://github.com/espressif/esp32-arduino-lib-builder.git esp32-arduino-lib-builder && \
+git clone https://github.com/hathach/tinyusb.git esp32-arduino-lib-builder/components/arduino_tinyusb/tinyusb
+```
+
+Then add the following line to your project's `CMakeLists.txt`, before the `project()` call:
+
+```cmake
+set(EXTRA_COMPONENT_DIRS <path to esp32-arduino-lib-builder/components/arduino_tinyusb>)
+```
+
+  </Tab>
+</Tabs>
+
+## Writing application code
+
+You must always include `Arduino.h` at the top of your `main.cpp`.
+
+<Tabs>
+  <Tab title="Using setup() and loop()">
+    Use this pattern when you turn on **Autostart Arduino setup and loop on boot** in menuconfig. Your `main.cpp` looks like a standard Arduino sketch:
+
+    ```cpp
+    // main.cpp
+    #include "Arduino.h"
+
+    void setup() {
+      Serial.begin(115200);
+      while (!Serial) {
+        ; // wait for serial port to connect
+      }
+    }
+
+    void loop() {
+      Serial.println("loop");
+      delay(1000);
+    }
+    ```
+  </Tab>
+  <Tab title="Using app_main()">
+    Use this pattern when you turn off **Autostart Arduino setup and loop on boot** in menuconfig. Call `initArduino()` at the start of `app_main()`. Note that `setup()` and `loop()` are not called in this mode.
+
+    ```cpp
+    // main.cpp
+    #include "Arduino.h"
+
+    extern "C" void app_main() {
+      initArduino();
+
+      // Arduino-like setup()
+      Serial.begin(115200);
+      while (!Serial) {
+        ; // wait for serial port to connect
+      }
+
+      // Arduino-like loop()
+      while (true) {
+        Serial.println("loop");
+      }
+
+      // WARNING: if program reaches end of app_main() the MCU will restart.
+    }
+    ```
+  </Tab>
+</Tabs>
+
+## Adding Arduino libraries
+
+You can add Arduino libraries to your ESP-IDF project in two ways.
+
+### Global library (available to all projects)
+
+Clone the library into the Arduino component's `libraries` directory:
+
+```bash
+cd ~/esp/esp-idf/components/arduino/
+git clone --recursive git@github.com:Author/new_library.git libraries/new_library
+```
+
+Then edit `components/arduino-esp32/CMakeLists.txt`:
+
+1. Find the block beginning with `set(LIBRARY_SRCS` and add the library source files:
+
+```cmake
+set(LIBRARY_SRCS
+  libraries/ArduinoOTA/src/ArduinoOTA.cpp
+  libraries/AsyncUDP/src/AsyncUDP.cpp
+  libraries/new_library/src/new_library.cpp
+  libraries/new_library/src/new_library_extra_file.c
+```
+
+2. Find the block beginning with `set(includedirs` and add the library include path:
+
+```cmake
+set(includedirs
+  variants/${CONFIG_ARDUINO_VARIANT}/
+  cores/esp32/
+  libraries/ArduinoOTA/src
+  libraries/AsyncUDP/src
+  libraries/new_library/src
+```
+
+### Local library (specific to one project)
+
+Clone the library into a `components` directory inside your project:
+
+```bash
+cd ~/esp/esp-idf/examples/your_project
+mkdir components
+git clone --recursive git@github.com:Author/new_library.git components/new_library
+```
+
+Create `components/new_library/CMakeLists.txt`:
+
+```cmake
+idf_component_register(SRCS "new_library.cpp" "another_source.c"
+                        INCLUDE_DIRS "."
+                        REQUIRES arduino-esp32
+                        )
+```
+
+See the [ESP-IDF Build System documentation](https://docs.espressif.com/projects/esp-idf/en/latest/esp32/api-guides/build-system.html) for more details on CMakeLists.txt configuration.
+
+## Additional notes
+
+### FreeRTOS tick rate
+
+The Arduino component requires the FreeRTOS tick rate (`CONFIG_FREERTOS_HZ`) to be set to **1000 Hz**. Set this in menuconfig under **Component config → FreeRTOS → Tick rate**.
+
+### ESP_LOGx compatibility
+
+If you write code that should also compile in Arduino IDE and you want `ESP_LOGx` macros to work in both environments, add the following:
+
+```c
+#ifdef ARDUINO_ARCH_ESP32
+#include "esp32-hal-log.h"
+#endif
+```
+
+### Sharing Arduino installation between Arduino IDE and ESP-IDF
+
+If you want to use the same Arduino ESP32 installation with both Arduino IDE and ESP-IDF, create a symlink:
+
+```bash
+ln -s ~/Arduino/hardware/espressif/esp32 ~/esp/esp-idf/components/arduino-esp32
+```
+
+This lets you install new libraries through Arduino IDE and use them in your ESP-IDF projects.
+
+### Compilation errors
+
+As ESP-IDF and its submodules evolve, incompatibilities can arise that cause compilation errors. If you encounter build failures, check [GitHub Issue #1142](https://github.com/espressif/arduino-esp32/issues/1142) for instructions on rolling back to a compatible ESP-IDF version.
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="Installing via Boards Manager" icon="download" href="/installing">
+    Simpler installation for Arduino IDE, PlatformIO, or arduino-cli.
+  </Card>
+  <Card title="Peripherals API" icon="microchip" href="/api/gpio">
+    Explore GPIO, SPI, I2C, I2S, ADC, DAC, and more.
+  </Card>
+</CardGroup>

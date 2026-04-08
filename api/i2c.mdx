@@ -1,0 +1,317 @@
+---
+title: "I2C"
+description: "Two-wire serial communication for connecting sensors, displays, and other peripherals."
+---
+
+I2C (Inter-Integrated Circuit), also called TWI (Two-Wire Interface), is a low-speed serial bus that uses only two lines — SDA (data) and SCL (clock) — to connect up to 128 devices on the same bus, each identified by a unique 7-bit address.
+
+The Arduino-ESP32 implementation extends the standard [Arduino Wire Library](https://www.arduino.cc/en/reference/wire) with additional APIs for clock configuration, timeout control, and full slave-mode support.
+
+<Note>
+SDA and SCL require external pull-up resistors. Values are typically 4.7 kΩ for 100 kHz operation or 2.2 kΩ for 400 kHz. Consult the device datasheet for the correct values.
+</Note>
+
+## I2C modes
+
+| Mode | Description |
+|---|---|
+| **Master** | ESP32 generates the clock and initiates all transactions |
+| **Slave** | ESP32 responds when addressed by a master |
+
+## Common API
+
+These functions apply to both master and slave mode.
+
+### `begin`
+
+Initializes the I2C peripheral with default settings.
+
+```arduino
+bool begin();
+```
+
+Returns `true` if initialization succeeded.
+
+---
+
+### `setPins`
+
+Sets the SDA and SCL pins. Call this **before** `begin()` to override the defaults.
+
+```arduino
+bool setPins(int sdaPin, int sclPin);
+```
+
+<ParamField path="sdaPin" type="int" required>
+  GPIO for the data line. Default on generic ESP32: GPIO 21.
+</ParamField>
+
+<ParamField path="sclPin" type="int" required>
+  GPIO for the clock line. Default on generic ESP32: GPIO 22.
+</ParamField>
+
+Returns `true` on success.
+
+---
+
+### `setClock`
+
+Sets the bus clock frequency.
+
+```arduino
+bool setClock(uint32_t frequency);
+```
+
+<ParamField path="frequency" type="uint32_t" required>
+  Bus frequency in Hz (e.g. `100000` for 100 kHz, `400000` for 400 kHz).
+</ParamField>
+
+Returns `true` on success.
+
+---
+
+### `getClock`
+
+Returns the current bus clock frequency in Hz.
+
+```arduino
+uint32_t getClock();
+```
+
+---
+
+### `setTimeOut`
+
+Sets the bus timeout. Default is 50 ms.
+
+```arduino
+void setTimeOut(uint16_t timeOutMillis);
+```
+
+<ParamField path="timeOutMillis" type="uint16_t" required>
+  Timeout in milliseconds.
+</ParamField>
+
+---
+
+### `getTimeOut`
+
+Returns the current timeout in milliseconds.
+
+```arduino
+uint16_t getTimeOut();
+```
+
+---
+
+### `write`
+
+Writes data to the I2C transmit buffer. Send the buffered bytes by calling `endTransmission()`.
+
+```arduino
+size_t write(uint8_t value);
+size_t write(const uint8_t *data, size_t length);
+```
+
+Returns the number of bytes added to the buffer.
+
+---
+
+### `end`
+
+Stops the I2C peripheral and releases all resources. Call `begin()` again to reinitialize.
+
+```arduino
+bool end();
+```
+
+---
+
+## Master mode API
+
+### `begin` (master)
+
+Initializes as master with explicit pin and frequency settings.
+
+```arduino
+bool begin(int sdaPin, int sclPin, uint32_t frequency);
+```
+
+---
+
+### `beginTransmission`
+
+Begins a write transaction to the specified slave address.
+
+```arduino
+void beginTransmission(uint16_t address);
+```
+
+<ParamField path="address" type="uint16_t" required>
+  7-bit slave address.
+</ParamField>
+
+---
+
+### `endTransmission`
+
+Sends the buffered bytes to the slave.
+
+```arduino
+uint8_t endTransmission(bool sendStop);
+uint8_t endTransmission(void);  // sendStop defaults to true
+```
+
+<ParamField path="sendStop" type="bool">
+  Send a STOP condition after transmission when `true` (default). Pass `false` for a repeated START.
+</ParamField>
+
+Returns an error code: `0` = success.
+
+---
+
+### `requestFrom`
+
+Reads bytes from a slave device.
+
+```arduino
+uint8_t requestFrom(uint16_t address, uint8_t size, bool sendStop);
+```
+
+<ParamField path="address" type="uint16_t" required>
+  7-bit slave address.
+</ParamField>
+
+<ParamField path="size" type="uint8_t" required>
+  Number of bytes to request.
+</ParamField>
+
+<ParamField path="sendStop" type="bool">
+  Send a STOP condition after reading when `true`.
+</ParamField>
+
+Returns the number of bytes received.
+
+---
+
+## Slave mode API
+
+### `begin` (slave)
+
+Initializes as a slave with the given address.
+
+```arduino
+bool Wire.begin(uint8_t addr, int sdaPin, int sclPin, uint32_t frequency);
+```
+
+<ParamField path="addr" type="uint8_t" required>
+  This device's 7-bit I2C address.
+</ParamField>
+
+---
+
+### `onReceive`
+
+Registers a callback invoked when the master writes data to this slave.
+
+```arduino
+void onReceive(const std::function<void(int)>& callback);
+```
+
+The callback receives the number of bytes sent by the master. Use `Wire.available()` and `Wire.read()` inside the callback to retrieve the data.
+
+---
+
+### `onRequest`
+
+Registers a callback invoked when the master requests data from this slave.
+
+```arduino
+void onRequest(const std::function<void()>& callback);
+```
+
+Use `Wire.write()` inside the callback to send the response.
+
+---
+
+### `slaveWrite`
+
+Pre-loads the slave response buffer before the master issues a read request.
+
+```arduino
+size_t slaveWrite(const uint8_t *data, size_t size);
+```
+
+<Warning>
+`slaveWrite()` is only required on the original ESP32. It is not needed for ESP32-S2, ESP32-C3, or newer variants.
+</Warning>
+
+---
+
+## Examples
+
+<Tabs>
+  <Tab title="Master write/read">
+```arduino
+#include <Arduino.h>
+#include "Wire.h"
+
+#define I2C_DEV_ADDR 0x55
+
+uint32_t i = 0;
+
+void setup() {
+  Serial.begin(115200);
+  Wire.begin();
+}
+
+void loop() {
+  delay(5000);
+
+  // Write message to the slave
+  Wire.beginTransmission(I2C_DEV_ADDR);
+  Wire.printf("Hello World! %" PRIu32, i++);
+  uint8_t error = Wire.endTransmission(true);
+  Serial.printf("endTransmission: %u\n", error);
+
+  // Read 16 bytes from the slave
+  uint8_t bytesReceived = Wire.requestFrom(I2C_DEV_ADDR, 16);
+  if (bytesReceived) {
+    uint8_t temp[bytesReceived];
+    Wire.readBytes(temp, bytesReceived);
+  }
+}
+```
+  </Tab>
+  <Tab title="Slave with callbacks">
+```arduino
+#include <Arduino.h>
+#include "Wire.h"
+
+#define I2C_DEV_ADDR 0x55
+
+void onRequest() {
+  Wire.print(millis());
+}
+
+void onReceive(int numBytes) {
+  while (Wire.available()) {
+    char c = Wire.read();
+    Serial.print(c);
+  }
+  Serial.println();
+}
+
+void setup() {
+  Serial.begin(115200);
+  Wire.onReceive(onReceive);
+  Wire.onRequest(onRequest);
+  Wire.begin((uint8_t)I2C_DEV_ADDR);
+}
+
+void loop() {
+  delay(1000);
+}
+```
+  </Tab>
+</Tabs>

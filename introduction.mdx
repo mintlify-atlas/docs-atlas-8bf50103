@@ -1,0 +1,72 @@
+---
+title: "Arduino ESP32"
+description: "Arduino core for the ESP32 family of SoCs — bring the familiar Arduino API to powerful Wi-Fi and Bluetooth-enabled microcontrollers."
+---
+
+Arduino ESP32 is the official Espressif Arduino core that lets you write Arduino sketches for the ESP32 family of chips. It sits on top of [ESP-IDF](https://github.com/espressif/esp-idf) and exposes Arduino-compatible APIs for all major peripherals: GPIO, SPI, I2C, I2S, Wi-Fi, Bluetooth, BLE, and many more.
+
+Whether you're building IoT sensors, smart home devices, or wireless gadgets, Arduino ESP32 gives you the rapid iteration of the Arduino ecosystem with the full power of Espressif hardware.
+
+<CardGroup cols={2}>
+  <Card title="Install Arduino ESP32" icon="download" href="/installing">
+    Add ESP32 board support to Arduino IDE, PlatformIO, or VS Code in minutes.
+  </Card>
+  <Card title="Peripherals API" icon="microchip" href="/api/gpio">
+    GPIO, SPI, I2C, I2S, ADC, DAC, LEDC, RMT, Touch, and Timers.
+  </Card>
+  <Card title="Connectivity" icon="wifi" href="/api/wifi">
+    Wi-Fi, BLE, Bluetooth Classic, ESP-NOW, Ethernet, and USB.
+  </Card>
+  <Card title="IoT Protocols" icon="network-wired" href="/api/matter">
+    Matter, Zigbee, and OpenThread for smart home integration.
+  </Card>
+  <Card title="Storage & OTA" icon="database" href="/api/preferences">
+    Preferences (NVS), LittleFS, SPIFFS, SD card, and over-the-air updates.
+  </Card>
+  <Card title="Tutorials" icon="graduation-cap" href="/tutorials/blink">
+    Step-by-step projects from LED blink to wireless OTA updates.
+  </Card>
+</CardGroup>
+
+## Supported chips
+
+Arduino ESP32 supports the full ESP32 product line:
+
+| SoC | Stable | Development |
+|-----|:------:|:-----------:|
+| ESP32 | ✓ | ✓ |
+| ESP32-S2 | ✓ | ✓ |
+| ESP32-S3 | ✓ | ✓ |
+| ESP32-C3 | ✓ | ✓ |
+| ESP32-C5 | ✓ | ✓ |
+| ESP32-C6 | ✓ | ✓ |
+| ESP32-H2 | ✓ | ✓ |
+| ESP32-P4 | ✓ | ✓ |
+
+<Note>
+  ESP32-C2 and ESP32-C61 are supported but require using Arduino as an ESP-IDF component or rebuilding the static libraries. See [Arduino as an ESP-IDF component](/esp-idf-component) for details.
+</Note>
+
+## Get started in 3 steps
+
+<Steps>
+  <Step title="Install board support">
+    In Arduino IDE, go to **File → Preferences** and add the ESP32 boards manager URL:
+    ```
+    https://espressif.github.io/arduino-esp32/package_esp32_index.json
+    ```
+    Then open **Tools → Board → Boards Manager**, search for `esp32`, and install.
+  </Step>
+  <Step title="Select your board">
+    Go to **Tools → Board → esp32** and select your specific ESP32 board variant (e.g., `ESP32 Dev Module`, `ESP32-S3 Dev Module`).
+  </Step>
+  <Step title="Upload your first sketch">
+    Open **File → Examples → ESP32 → ChipID** and click **Upload**. Open the Serial Monitor at 115200 baud to see your chip information.
+  </Step>
+</Steps>
+
+## Community and support
+
+- Join the [Discord server](https://discord.gg/8xY6e9crwv) for real-time help
+- Browse [GitHub Discussions](https://github.com/espressif/arduino-esp32/discussions) for questions and answers
+- Report bugs via [GitHub Issues](https://github.com/espressif/arduino-esp32/issues)

@@ -1,0 +1,293 @@
+---
+title: "Timers"
+description: "Precise hardware timers for periodic interrupts, alarms, and time measurement."
+---
+
+The ESP32 family includes hardware general-purpose timers (GP timers) that count at a configurable frequency. They support periodic interrupts, one-shot alarms, and accurate time elapsed measurements. All timers are 64-bit counters (54-bit on ESP32-C3) driven by a 16-bit prescaler.
+
+## Timer availability
+
+| SoC | Number of timers |
+|---|---|
+| ESP32 | 4 |
+| ESP32-S2 | 4 |
+| ESP32-S3 | 4 |
+| ESP32-C3 | 2 |
+| ESP32-C6 | 2 |
+| ESP32-H2 | 2 |
+
+## API reference
+
+### `timerBegin`
+
+Allocates and starts a hardware timer at the specified tick frequency. The timer counter starts running immediately.
+
+```arduino
+hw_timer_t *timerBegin(uint32_t frequency);
+```
+
+<ParamField path="frequency" type="uint32_t" required>
+  Timer tick frequency in Hz. For example, `1000000` Hz means the counter increments every 1 µs.
+</ParamField>
+
+Returns a pointer to the `hw_timer_t` structure on success, or `NULL` if no timer is available.
+
+---
+
+### `timerEnd`
+
+Stops and releases the timer, freeing the hardware resource.
+
+```arduino
+void timerEnd(hw_timer_t *timer);
+```
+
+<ParamField path="timer" type="hw_timer_t*" required>
+  Timer handle returned by `timerBegin()`.
+</ParamField>
+
+---
+
+### `timerStart`
+
+Starts the timer counter.
+
+```arduino
+void timerStart(hw_timer_t *timer);
+```
+
+---
+
+### `timerStop`
+
+Pauses the timer counter without releasing the hardware.
+
+```arduino
+void timerStop(hw_timer_t *timer);
+```
+
+---
+
+### `timerRestart`
+
+Resets the counter to zero and resumes counting.
+
+```arduino
+void timerRestart(hw_timer_t *timer);
+```
+
+---
+
+### `timerWrite`
+
+Sets the counter to a specific value.
+
+```arduino
+void timerWrite(hw_timer_t *timer, uint64_t val);
+```
+
+<ParamField path="val" type="uint64_t" required>
+  Counter value to write.
+</ParamField>
+
+---
+
+### `timerRead`
+
+Returns the current counter value in ticks.
+
+```arduino
+uint64_t timerRead(hw_timer_t *timer);
+```
+
+---
+
+### `timerReadMicros`
+
+Returns the current counter value in microseconds.
+
+```arduino
+uint64_t timerReadMicros(hw_timer_t *timer);
+```
+
+---
+
+### `timerReadMillis`
+
+Returns the current counter value in milliseconds.
+
+```arduino
+uint64_t timerReadMillis(hw_timer_t *timer);
+```
+
+---
+
+### `timerReadSeconds`
+
+Returns the current counter value in seconds as a `double`.
+
+```arduino
+double timerReadSeconds(hw_timer_t *timer);
+```
+
+---
+
+### `timerGetFrequency`
+
+Returns the timer's configured tick frequency in Hz.
+
+```arduino
+uint32_t timerGetFrequency(hw_timer_t *timer);
+```
+
+---
+
+### `timerAttachInterrupt`
+
+Attaches a callback to the timer. The callback fires when the alarm triggers.
+
+```arduino
+void timerAttachInterrupt(hw_timer_t *timer, void (*userFunc)(void));
+```
+
+<ParamField path="userFunc" type="void (*)(void)" required>
+  ISR callback. Mark it `ARDUINO_ISR_ATTR` to ensure it runs from IRAM.
+</ParamField>
+
+---
+
+### `timerAttachInterruptArg`
+
+Attaches a callback with a user argument.
+
+```arduino
+void timerAttachInterruptArg(hw_timer_t *timer, void (*userFunc)(void*), void *arg);
+```
+
+<ParamField path="userFunc" type="void (*)(void*)" required>
+  ISR callback that receives `arg`.
+</ParamField>
+
+<ParamField path="arg" type="void*" required>
+  Pointer passed to the callback on every interrupt.
+</ParamField>
+
+---
+
+### `timerDetachInterrupt`
+
+Removes the interrupt callback from the timer.
+
+```arduino
+void timerDetachInterrupt(hw_timer_t *timer);
+```
+
+---
+
+### `timerAlarm`
+
+Configures an alarm on the timer. The alarm fires when the counter reaches `alarm_value` and automatically enables the interrupt.
+
+```arduino
+void timerAlarm(hw_timer_t *timer, uint64_t alarm_value,
+                bool autoreload, uint64_t reload_count);
+```
+
+<ParamField path="alarm_value" type="uint64_t" required>
+  Counter value at which the alarm fires.
+</ParamField>
+
+<ParamField path="autoreload" type="bool" required>
+  When `true`, the counter resets and the alarm repeats automatically.
+</ParamField>
+
+<ParamField path="reload_count" type="uint64_t" required>
+  Number of automatic reloads before stopping (0 = unlimited). Has no effect when `autoreload` is `false`.
+</ParamField>
+
+---
+
+## Examples
+
+<Tabs>
+  <Tab title="Repeat timer">
+```arduino
+#include <Arduino.h>
+
+#define BTN_STOP_ALARM 0
+
+hw_timer_t *timer = NULL;
+volatile SemaphoreHandle_t timerSemaphore;
+portMUX_TYPE timerMux = portMUX_INITIALIZER_UNLOCKED;
+volatile uint32_t isrCounter = 0;
+volatile uint32_t lastIsrAt = 0;
+
+void ARDUINO_ISR_ATTR onTimer() {
+  portENTER_CRITICAL_ISR(&timerMux);
+  isrCounter++;
+  lastIsrAt = millis();
+  portEXIT_CRITICAL_ISR(&timerMux);
+  xSemaphoreGiveFromISR(timerSemaphore, NULL);
+}
+
+void setup() {
+  Serial.begin(115200);
+  pinMode(BTN_STOP_ALARM, INPUT_PULLUP);
+
+  timerSemaphore = xSemaphoreCreateBinary();
+
+  // Tick every 1 µs
+  timer = timerBegin(1000000);
+  timerAttachInterrupt(timer, &onTimer);
+  // Alarm every 1,000,000 ticks = 1 second, repeat forever
+  timerAlarm(timer, 1000000, true, 0);
+}
+
+void loop() {
+  if (xSemaphoreTake(timerSemaphore, 0) == pdTRUE) {
+    uint32_t isrCount, isrTime;
+    portENTER_CRITICAL(&timerMux);
+    isrCount = isrCounter;
+    isrTime = lastIsrAt;
+    portEXIT_CRITICAL(&timerMux);
+    Serial.printf("Timer #%" PRIu32 " at %" PRIu32 " ms\n", isrCount, isrTime);
+  }
+
+  if (digitalRead(BTN_STOP_ALARM) == LOW && timer) {
+    timerEnd(timer);
+    timer = NULL;
+  }
+}
+```
+  </Tab>
+  <Tab title="One-shot elapsed time">
+```arduino
+#include <Arduino.h>
+
+hw_timer_t *timer = NULL;
+
+void setup() {
+  Serial.begin(115200);
+
+  // 1 MHz tick = 1 µs resolution
+  timer = timerBegin(1000000);
+}
+
+void loop() {
+  timerRestart(timer);
+
+  // Simulate some work
+  delay(100);
+
+  uint64_t elapsed_us = timerReadMicros(timer);
+  Serial.printf("Elapsed: %" PRIu64 " µs\n", elapsed_us);
+
+  delay(900);
+}
+```
+  </Tab>
+</Tabs>
+
+<Warning>
+Timer ISR callbacks run in interrupt context. Keep them short, avoid memory allocation, and use `portENTER_CRITICAL_ISR` / `portEXIT_CRITICAL_ISR` when accessing shared variables.
+</Warning>

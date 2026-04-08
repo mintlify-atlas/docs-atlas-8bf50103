@@ -1,0 +1,245 @@
+---
+title: "Debugging"
+description: "Set debug levels, use logging macros, decode exceptions, and configure compiler optimizations for Arduino ESP32."
+---
+
+## Debug levels
+
+The Arduino ESP32 core supports six debug verbosity levels. You can set the level at build time to control how much output is printed to the serial debug port.
+
+| Level | Description |
+|-------|-------------|
+| **None** | Prints nothing. |
+| **Error** | Prints only at error level. |
+| **Warning** | Prints at warning level and above. |
+| **Info** | Prints at info level and above. |
+| **Debug** | Prints at debug level and above. |
+| **Verbose** | Prints everything. |
+
+## Setting the debug level in Arduino IDE
+
+You can select the core debug level from the Arduino IDE Tools menu without modifying any source files.
+
+<Steps>
+  <Step title="Open the Tools menu">
+    In Arduino IDE, click **Tools** in the menu bar.
+  </Step>
+  <Step title="Select Core Debug Level">
+    Click **Core Debug Level** and choose the verbosity you want: **None**, **Error**, **Warning**, **Info**, **Debug**, or **Verbose**.
+  </Step>
+  <Step title="Upload your sketch">
+    Upload your sketch as normal. Debug output will appear in the Serial Monitor at the baud rate your sketch uses for `Serial.begin()`.
+  </Step>
+</Steps>
+
+<Note>
+  The **Core Debug Level** setting controls output from the Arduino core itself and from any code that uses the `esp32-hal-log.h` macros. It does not affect `Serial.print()` statements in your own sketch.
+</Note>
+
+## Using Serial for debug output
+
+For simple debugging, use the standard Arduino `Serial` object:
+
+```arduino
+void setup() {
+  Serial.begin(115200);
+  Serial.println("Setup complete");
+}
+
+void loop() {
+  int value = analogRead(34);
+  Serial.print("ADC value: ");
+  Serial.println(value);
+  delay(500);
+}
+```
+
+If you are using an ESP32 variant with a native USB connector (such as ESP32-S2 or ESP32-S3), make sure **USB CDC On Boot** is enabled in the Tools menu so that `Serial` maps to the USB CDC interface rather than UART0.
+
+## Core debug macros (`esp32-hal-log.h`)
+
+For library and driver-level code, the Arduino ESP32 core provides a set of logging macros defined in `esp32-hal-log.h`. These macros respect the **Core Debug Level** set in the Tools menu, so messages below the selected level are compiled out.
+
+| Macro | Level | When to use |
+|-------|-------|-------------|
+| `log_e(format, ...)` | Error | Unrecoverable errors |
+| `log_w(format, ...)` | Warning | Recoverable issues worth noting |
+| `log_i(format, ...)` | Info | General status messages |
+| `log_d(format, ...)` | Debug | Detailed diagnostic information |
+| `log_v(format, ...)` | Verbose | Very fine-grained trace output |
+
+Each macro accepts a `printf`-style format string followed by optional arguments:
+
+```c
+#include "esp32-hal-log.h"
+
+void initSensor() {
+  log_i("Initializing sensor on pin %d", SENSOR_PIN);
+
+  if (!sensor.begin()) {
+    log_e("Sensor init failed!");
+    return;
+  }
+
+  log_d("Sensor ready, reading interval: %u ms", READ_INTERVAL_MS);
+}
+```
+
+<Tip>
+  Use `log_e` and `log_w` for conditions your code must handle. Use `log_d` and `log_v` for information you only need during development — they cost nothing in production builds when the debug level is set to **None** or **Error**.
+</Tip>
+
+### Format specifier guidelines
+
+The ESP32 Arduino core supports three C standard library configurations (NEWLIB full, NEWLIB-nano, and PICOLIBC). To keep your code portable across all of them, follow these rules:
+
+| Type | Correct specifier | Notes |
+|------|-------------------|-------|
+| `uint8_t` / `int8_t` | `%u` / `%d` | Integer promotion makes these safe everywhere. |
+| `uint16_t` / `int16_t` | `%u` / `%d` | Same reason. |
+| `uint32_t` | `"%" PRIu32` | Must use the PRI macro. |
+| `int32_t` | `"%" PRId32` | Same rule. |
+| `uint64_t` | `"%s"` with `u64_to_str()` | NEWLIB-nano does not support `%llu`. |
+| `size_t` | `%lu` with `(unsigned long)` cast | `%zu` is not supported on NEWLIB-nano. |
+
+```c
+#include <StringUtils.h>
+
+uint32_t baudrate = 115200;
+size_t   len      = buffer.size();
+uint64_t uptime   = esp_timer_get_time();
+char     buf[U64_STR_SIZE];
+
+log_d("baud=%" PRIu32 " len=%lu up=%s",
+      baudrate, (unsigned long)len, u64_to_str(uptime, buf));
+```
+
+<Warning>
+  Do not use `%llu`, `%zu`, `%hh`, or `%h` format specifiers — they are not supported by NEWLIB-nano and will produce incorrect output or compilation errors on some targets.
+</Warning>
+
+## Compiling Arduino libs with different debug levels
+
+If you need ESP-IDF-level logging (`ESP_LOGx`) from the pre-built Arduino libraries themselves, you must rebuild those libraries with the desired log level.
+
+<Steps>
+  <Step title="Locate the defconfig file">
+    Open `configs/defconfig.common` in the `arduino-esp32` source tree.
+  </Step>
+  <Step title="Set the log level">
+    Find line 44 and replace the existing `CONFIG_LOG_DEFAULT_LEVEL_*=y` entry with the level you want:
+
+    ```bash
+    CONFIG_LOG_DEFAULT_LEVEL_NONE=y    # No output
+    CONFIG_LOG_DEFAULT_LEVEL_ERROR=y   # Errors (default)
+    CONFIG_LOG_DEFAULT_LEVEL_WARN=y    # Warnings
+    CONFIG_LOG_DEFAULT_LEVEL_INFO=y    # Info
+    CONFIG_LOG_DEFAULT_LEVEL_DEBUG=y   # Debug
+    CONFIG_LOG_DEFAULT_LEVEL_VERBOSE=y # Verbose
+    ```
+  </Step>
+  <Step title="Build the libraries">
+    <Tabs>
+      <Tab title="All SoCs">
+        ```bash
+        ./build.sh
+        ```
+      </Tab>
+      <Tab title="Single SoC">
+        ```bash
+        ./build.sh -t esp32
+        # or: esp32s2, esp32c3, esp32s3
+        ```
+      </Tab>
+      <Tab title="Debug config file">
+        If you copied the file to `configs/defconfig.debug` instead of editing the original, pass the `debug` flag:
+
+        ```bash
+        ./build.sh debug
+        # or for a single SoC:
+        ./build.sh -t esp32s3 debug
+        ```
+      </Tab>
+    </Tabs>
+  </Step>
+  <Step title="Restore the original (optional)">
+    If you edited `defconfig.common` directly, restore it when you are done:
+
+    ```bash
+    git restore configs/defconfig.common
+    ```
+  </Step>
+</Steps>
+
+<Note>
+  Building for all SoCs takes a significant amount of time. If you are working with a specific chip, target only that SoC with `-t <soc>` to save time.
+</Note>
+
+## Decoding exception stack traces with EspExceptionDecoder
+
+When your ESP32 crashes, the serial output includes a register dump and a backtrace with raw addresses. The **EspExceptionDecoder** tool translates those addresses into readable function names and line numbers.
+
+<Steps>
+  <Step title="Install EspExceptionDecoder">
+    Download and install the [EspExceptionDecoder](https://github.com/me-no-dev/EspExceptionDecoder) plugin for Arduino IDE. Place it in your `Arduino/tools/` directory and restart the IDE.
+  </Step>
+  <Step title="Capture the crash output">
+    Open the Serial Monitor immediately after your board crashes. Copy the full exception output, including the register dump and the `Backtrace:` line.
+  </Step>
+  <Step title="Run the decoder">
+    In Arduino IDE, go to **Tools → ESP Exception Decoder**. Paste the backtrace into the decoder window. It will display the corresponding source file names and line numbers.
+  </Step>
+</Steps>
+
+<Tip>
+  You must decode the backtrace against the same firmware binary that produced the crash. If you re-upload the sketch before decoding, the addresses will no longer match.
+</Tip>
+
+## Compiler optimization levels
+
+The Arduino IDE Tools menu exposes optimization level options that affect code size, speed, and debuggability.
+
+| Setting | Flag | Effect |
+|---------|------|--------|
+| **Optimize for size (`-Os`)** | `-Os` | Smallest binary; default for most sketches. |
+| **Debug (`-Og`)** | `-Og` | Optimized for debugging; preserves variable names and inline functions for use with a debugger. |
+| **No optimization (`-O0`)** | `-O0` | Disables all optimization; slowest but easiest to step through in a debugger. |
+
+<Note>
+  When using JTAG debugging, select **-Og** or **-O0** so the debugger can correctly map machine instructions back to source lines. At `-Os`, the compiler may inline, reorder, or eliminate code in ways that make stepping confusing.
+</Note>
+
+## JTAG debugging
+
+Some ESP32 variants include a built-in USB JTAG interface (for example, ESP32-S3 and ESP32-C3). You can use this interface with OpenOCD and GDB for full source-level debugging without any external hardware.
+
+<Steps>
+  <Step title="Enable USB JTAG in the Tools menu">
+    Set **USB Mode** to **Hardware CDC and JTAG** and ensure **USB CDC On Boot** is **Enabled**.
+  </Step>
+  <Step title="Install OpenOCD">
+    OpenOCD is bundled with ESP-IDF. If you installed ESP-IDF, you can find it at `$IDF_PATH/tools/openocd-esp32/`. Alternatively, install it via your package manager or from the [Espressif OpenOCD releases](https://github.com/espressif/openocd-esp32/releases).
+  </Step>
+  <Step title="Connect and start OpenOCD">
+    Connect your ESP32 via USB, then start OpenOCD with the configuration for your target:
+
+    ```bash
+    openocd -f board/esp32s3-builtin.cfg
+    ```
+  </Step>
+  <Step title="Attach GDB">
+    In a second terminal, start GDB with your firmware ELF file:
+
+    ```bash
+    xtensa-esp32s3-elf-gdb build/your_sketch.ino.elf
+    ```
+
+    Then connect to the OpenOCD GDB server:
+
+    ```
+    (gdb) target extended-remote :3333
+    (gdb) monitor reset halt
+    (gdb) continue
+    ```
+  </Step>
+</Steps>

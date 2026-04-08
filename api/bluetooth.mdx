@@ -1,0 +1,205 @@
+---
+title: "Bluetooth Classic"
+description: "Classic Bluetooth Serial Port Profile (SPP) for the original ESP32, enabling serial communication and device discovery over Bluetooth."
+---
+
+`BluetoothSerial` provides a `Stream`-compatible interface for Classic Bluetooth using the Serial Port Profile (SPP). It lets you send and receive bytes over Bluetooth exactly like a UART serial port.
+
+<Warning>
+Classic Bluetooth is only available on the **original ESP32** chip. It is not supported on ESP32-S2, ESP32-S3, ESP32-C3, ESP32-C6, or ESP32-H2. `BluetoothSerial` is also marked **deprecated** and will not be included by default in version 4.0.0 of the Arduino ESP32 core.
+</Warning>
+
+## Quick start
+
+```arduino
+#include "BluetoothSerial.h"
+
+BluetoothSerial SerialBT;
+
+void setup() {
+  Serial.begin(115200);
+  SerialBT.begin("ESP32-BT-Slave");  // Bluetooth device name
+  Serial.println("Device started. Pair it with Bluetooth!");
+}
+
+void loop() {
+  if (Serial.available()) {
+    SerialBT.write(Serial.read());
+  }
+  if (SerialBT.available()) {
+    Serial.write(SerialBT.read());
+  }
+  delay(20);
+}
+```
+
+## API reference
+
+### begin
+
+Initializes the Bluetooth stack and starts the SPP server (or client in master mode).
+
+```arduino
+bool begin(String localName = String(), bool isMaster = false,
+           bool disableBLE = false);
+```
+
+<ParamField path="localName" type="String">
+  The Bluetooth device name shown to pairing devices.
+</ParamField>
+
+<ParamField path="isMaster" type="bool">
+  Set `true` to operate in master (client) mode, which lets you initiate connections to remote devices.
+</ParamField>
+
+<ParamField path="disableBLE" type="bool">
+  Set `true` to disable the BLE controller and free its memory for use by Classic Bluetooth.
+</ParamField>
+
+### end
+
+Stops Classic Bluetooth and releases all resources.
+
+```arduino
+void end(void);
+```
+
+### available / read / write
+
+`BluetoothSerial` extends `Stream`, so the standard `Stream` methods work:
+
+```arduino
+int    available(void);           // bytes waiting in RX buffer
+int    peek(void);                // peek at next byte without consuming
+int    read(void);                // read one byte
+size_t write(uint8_t c);          // write one byte
+size_t write(const uint8_t *buffer, size_t size); // write buffer
+void   flush();                   // wait for TX to complete
+```
+
+### hasClient
+
+Returns `true` if a remote device is connected.
+
+```arduino
+bool hasClient(void);
+```
+
+### connect
+
+Connect to a remote device. The device must be discoverable.
+
+```arduino
+// Connect by name (initiates inquiry scan)
+bool connect(String remoteName);
+
+// Connect by MAC address
+bool connect(uint8_t remoteAddress[], int channel = 0,
+             esp_spp_sec_t sec_mask = (ESP_SPP_SEC_ENCRYPT | ESP_SPP_SEC_AUTHENTICATE),
+             esp_spp_role_t role = ESP_SPP_ROLE_MASTER);
+```
+
+### disconnect
+
+Disconnects from the currently connected remote device.
+
+```arduino
+bool disconnect();
+```
+
+### connected
+
+Returns `true` if a connection is active.
+
+```arduino
+bool connected(int timeout = 0);
+```
+
+<ParamField path="timeout" type="int">
+  Optional wait time in milliseconds to block until a connection is established. Use `0` to return immediately.
+</ParamField>
+
+## Device discovery
+
+### discoverAsync
+
+Starts an asynchronous inquiry scan and calls the provided callback for each device found.
+
+```arduino
+bool discoverAsync(BTAdvertisedDeviceCb cb, int timeout = 0x30 * 1280);
+void discoverAsyncStop();
+```
+
+```arduino
+void btAdvertisedDeviceFound(BTAdvertisedDevice *pDevice) {
+  Serial.printf("Found: %s\n", pDevice->toString().c_str());
+}
+
+void setup() {
+  Serial.begin(115200);
+  SerialBT.begin("ESP32test");
+
+  if (SerialBT.discoverAsync(btAdvertisedDeviceFound)) {
+    delay(10000);
+    SerialBT.discoverAsyncStop();
+  }
+}
+```
+
+### discover
+
+Performs a synchronous inquiry scan and returns all discovered devices.
+
+```arduino
+BTScanResults *discover(int timeout = 0x30 * 1280);
+```
+
+```arduino
+BTScanResults *pResults = SerialBT.discover(10000);
+if (pResults) {
+  pResults->dump(&Serial);
+}
+```
+
+## Security (SSP)
+
+Simple Secure Pairing can be enabled for authenticated connections.
+
+```arduino
+void enableSSP();
+void enableSSP(bool inputCapability, bool outputCapability);
+void disableSSP();
+bool setPin(const char *pin, uint8_t pin_code_len);
+```
+
+Register callbacks to handle pairing confirmation and passkey entry:
+
+```arduino
+void onConfirmRequest(ConfirmRequestCb cb);  // numeric comparison
+void onKeyRequest(KeyRequestCb cb);          // passkey entry
+void onAuthComplete(AuthCompleteCb cb);      // pairing result
+void confirmReply(boolean confirm);
+void respondPasskey(uint32_t passkey);
+```
+
+## Bonded devices
+
+```arduino
+int  getNumberOfBondedDevices();
+bool deleteBondedDevice(uint8_t *remoteAddress);
+void deleteAllBondedDevices();
+```
+
+## onData callback
+
+Register a callback to be invoked whenever data arrives, as an alternative to polling `available()`.
+
+```arduino
+void onData(BluetoothSerialDataCb cb);
+```
+
+```arduino
+SerialBT.onData([](const uint8_t *buffer, size_t size) {
+  Serial.write(buffer, size);
+});
+```

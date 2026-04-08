@@ -1,0 +1,162 @@
+---
+title: "Installing Arduino ESP32"
+description: "Add ESP32 board support to Arduino IDE, PlatformIO, or arduino-cli."
+---
+
+Arduino ESP32 support can be installed through several tools. Choose the method that matches your development environment.
+
+<Note>
+  Users in China may experience slow download speeds from GitHub. Use the Jihulab mirror URLs listed in each section below.
+</Note>
+
+<Tabs>
+  <Tab title="Arduino IDE">
+
+## Boards Manager (recommended)
+
+Arduino IDE installs ESP32 board support through its built-in Boards Manager. This is the easiest way to get started and works on Windows, macOS, and Linux.
+
+<Note>
+  Arduino IDE version 1.6.4 or later is required. The current version is available at [arduino.cc](https://www.arduino.cc/en/Main/Software). This method supports Windows, macOS, and Linux.
+</Note>
+
+Choose a boards manager URL based on the release channel you want:
+
+| Channel | URL |
+|---------|-----|
+| Stable | `https://espressif.github.io/arduino-esp32/package_esp32_index.json` |
+| Development | `https://espressif.github.io/arduino-esp32/package_esp32_dev_index.json` |
+
+**China mirror URLs:**
+
+| Channel | URL |
+|---------|-----|
+| Stable (CN) | `https://jihulab.com/esp-mirror/espressif/arduino-esp32/-/raw/gh-pages/package_esp32_index_cn.json` |
+| Development (CN) | `https://jihulab.com/esp-mirror/espressif/arduino-esp32/-/raw/gh-pages/package_esp32_dev_index_cn.json` |
+
+<Steps>
+  <Step title="Open Arduino IDE preferences">
+    Start Arduino IDE and open **File → Preferences** (on macOS: **Arduino → Preferences**).
+  </Step>
+  <Step title="Add the boards manager URL">
+    In the **Additional Boards Manager URLs** field, paste the URL for your chosen release channel. You can add multiple URLs by separating them with commas.
+  </Step>
+  <Step title="Open Boards Manager">
+    Go to **Tools → Board → Boards Manager**. Search for `esp32` and install the **esp32** platform by Espressif Systems.
+
+    <Warning>
+      If you are using the China mirror, select the package version with the `-cn` suffix. Automatic updates are not supported for the `-cn` packages — you must perform updates manually by selecting the new version in Boards Manager.
+    </Warning>
+  </Step>
+  <Step title="Select your board">
+    After installation, go to **Tools → Board → esp32** and select the board that matches your hardware.
+  </Step>
+  <Step title="Restart Arduino IDE">
+    Restart Arduino IDE to ensure all changes take effect.
+  </Step>
+</Steps>
+
+  </Tab>
+  <Tab title="PlatformIO">
+
+## PlatformIO
+
+PlatformIO is a professional embedded development platform. You can use it through VS Code or other supported editors.
+
+<Warning>
+  PlatformIO's ESP32 Arduino support is managed by the community project [pioarduino](https://github.com/pioarduino/platform-espressif32), not by the ESP32 Arduino Core team. The Espressif team cannot provide support for issues specific to the PlatformIO integration.
+</Warning>
+
+To target an ESP32 board in PlatformIO, add the following to your `platformio.ini`:
+
+```ini platformio.ini
+[env:esp32dev]
+platform = espressif32
+board = esp32dev
+framework = arduino
+```
+
+Replace `esp32dev` with your specific board identifier. See the [PlatformIO board list](https://registry.platformio.org/search?t=platform&q=espressif32) for supported boards.
+
+To use a specific Arduino ESP32 core version, pin the `platform_packages`:
+
+```ini platformio.ini
+[env:esp32dev]
+platform = espressif32
+platform_packages = framework-arduinoespressif32 @ https://github.com/espressif/arduino-esp32.git#3.0.0
+board = esp32dev
+framework = arduino
+```
+
+  </Tab>
+  <Tab title="arduino-cli">
+
+## arduino-cli
+
+[arduino-cli](https://arduino.github.io/arduino-cli/) lets you compile and upload sketches from the command line. Install it first by following the [official installation guide](https://arduino.github.io/arduino-cli/installation/).
+
+<Steps>
+  <Step title="Add the ESP32 boards manager URL">
+    Run the following command to add the stable boards manager URL to your arduino-cli configuration:
+
+    ```bash
+    arduino-cli config add board_manager.additional_urls \
+      https://espressif.github.io/arduino-esp32/package_esp32_index.json
+    ```
+
+    For the development release:
+
+    ```bash
+    arduino-cli config add board_manager.additional_urls \
+      https://espressif.github.io/arduino-esp32/package_esp32_dev_index.json
+    ```
+
+    For the China mirror (stable):
+
+    ```bash
+    arduino-cli config add board_manager.additional_urls \
+      https://jihulab.com/esp-mirror/espressif/arduino-esp32/-/raw/gh-pages/package_esp32_index_cn.json
+    ```
+  </Step>
+  <Step title="Update the package index">
+    ```bash
+    arduino-cli core update-index
+    ```
+  </Step>
+  <Step title="Install the ESP32 core">
+    ```bash
+    arduino-cli core install esp32:esp32
+    ```
+  </Step>
+  <Step title="Compile and upload a sketch">
+    Compile a sketch for your board:
+
+    ```bash
+    arduino-cli compile --fqbn esp32:esp32:esp32 MySketch
+    ```
+
+    Upload to your board (replace `/dev/ttyUSB0` with your port):
+
+    ```bash
+    arduino-cli upload -p /dev/ttyUSB0 --fqbn esp32:esp32:esp32 MySketch
+    ```
+  </Step>
+</Steps>
+
+<Tip>
+  Run `arduino-cli board listall esp32` to see all available ESP32 board identifiers and their fully-qualified board names (FQBNs).
+</Tip>
+
+  </Tab>
+</Tabs>
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="Arduino as an ESP-IDF component" icon="cube" href="/esp-idf-component">
+    Use the Arduino framework inside an ESP-IDF project for advanced use cases.
+  </Card>
+  <Card title="Peripherals API" icon="microchip" href="/api/gpio">
+    Explore GPIO, SPI, I2C, I2S, ADC, DAC, and more.
+  </Card>
+</CardGroup>
